@@ -22,6 +22,10 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
+          # The runner turns a non-zero native exit into a terminating error,
+          # which would skip the capture below.
+          $PSNativeCommandUseErrorActionPreference = $false
+
           cmake --version
           cmake --help | Select-String -Pattern '^  \* ' | ForEach-Object { $_.Line }
 
@@ -43,6 +47,10 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
+          # The runner turns a non-zero native exit into a terminating error,
+          # which would skip the capture below.
+          $PSNativeCommandUseErrorActionPreference = $false
+
           $out  = cmake --build build --config Release --parallel 2>&1
           $code = $LASTEXITCODE
 
