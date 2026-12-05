@@ -1,0 +1,418 @@
+#include "SynthVoice.h"
+
+namespace
+{
+    constexpr float minCutoffHz = 20.0f;
+    constexpr float maxFmCycles = 4.0f;          // upper clamp for the phase modulation depth
+    constexpr float fmDepthScale = 2.0f;         // 0..1 knob -> 0..2 cycles of phase modulation
+    constexpr float filterEnvOctaves = 3.0f;     // filter env movement at full amount
+    constexpr float lfoFilterOctaves = 3.0f;     // LFO -> cutoff movement at full amount
+
+    const float lfoDivBeats[] = { 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 1.0f / 3.0f, 0.75f, 1.0f / 6.0f, 0.375f };
+    constexpr int numLfoDivs = 9;
+}
+
+//==============================================================================
+void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
+{
+    auto p = [&apvts] (const char* id) { return apvts.getRawParameterValue (id); };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto suffix = juce::String (i + 1);
+        params.oscWave[i]  = p (("osc" + suffix + "_wave").toRawUTF8());
+        params.oscRatio[i] = p (("osc" + suffix + "_ratio").toRawUTF8());
+        params.oscFine[i]  = p (("osc" + suffix + "_fine").toRawUTF8());
+        params.oscLevel[i] = p (("osc" + suffix + "_level").toRawUTF8());
+    }
+
+    params.fm21         = p ("fm_2to1");
+    params.fm32         = p ("fm_3to2");
+    params.fm31         = p ("fm_3to1");
+    params.fmEnvDepth   = p ("fm_env_depth");
+    params.unisonVoices = p ("unison_voices");
+    params.unisonDetune = p ("unison_detune");
+    params.unisonSpread = p ("unison_spread");
+    params.filterType   = p ("filter_type");
+    params.filterCutoff = p ("filter_cutoff");
+    params.filterRes    = p ("filter_res");
+    params.filterEnvAmt = p ("filter_env_amt");
+    params.lfoWave      = p ("lfo_wave");
+    params.lfoSync      = p ("lfo_sync");
+    params.lfoRetrig    = p ("lfo_retrig");
+    params.lfoRate      = p ("lfo_rate");
+    params.lfoDiv       = p ("lfo_div");
+    params.lfoFilterAmt = p ("lfo_filter_amt");
+    params.lfoPitchAmt  = p ("lfo_pitch_amt");
+    params.lfoFmAmt     = p ("lfo_fm_amt");
+    params.ampAttack    = p ("amp_attack");
+    params.ampDecay     = p ("amp_decay");
+    params.ampSustain   = p ("amp_sustain");
+    params.ampRelease   = p ("amp_release");
+    params.modAttack    = p ("mod_attack");
+    params.modDecay     = p ("mod_decay");
+    params.modSustain   = p ("mod_sustain");
+    params.modRelease   = p ("mod_release");
+    params.velSens      = p ("vel_sens");
+    params.glideTime    = p ("glide_time");
+}
+
+void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
+{
+    juce::ignoreUnused (maxBlockSize);
+
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
+
+    ampEnv.setSampleRate (sampleRate);
+    modEnv.setSampleRate (sampleRate);
+    cutoffSmoothed.reset (sampleRate, 0.005);
+
+    juce::dsp::ProcessSpec spec { sampleRate, 512, 2 };
+    filterStage1.prepare (spec);
+    filterStage2.prepare (spec);
+    resetFilters();
+
+    for (int osc = 0; osc < 3; ++osc)
+        for (int u = 0; u < maxUnison; ++u)
+            oscPhase[osc][u] = (float) (u * 0.37 + osc * 0.21);
+}
+
+void SynthVoice::setCurrentPlaybackSampleRate (double newRate)
+{
+    if (newRate > 0.0 && newRate != sampleRate)
+        prepare (newRate, 512);
+}
+
+void SynthVoice::resetFilters()
+{
+    filterStage1.reset();
+    filterStage2.reset();
+}
+
+void SynthVoice::updateEnvelopeParameters()
+{
+    if (params.ampAttack == nullptr)
+        return;
+
+    ampEnv.setParameters ({ params.ampAttack->load(),  params.ampDecay->load(),
+                            params.ampSustain->load(), params.ampRelease->load() });
+    modEnv.setParameters ({ params.modAttack->load(),  params.modDecay->load(),
+                            params.modSustain->load(), params.modRelease->load() });
+}
+
+void SynthVoice::computeGlideCoefficient()
+{
+    if (params.glideTime == nullptr || params.glideTime->load() <= 0.5f)
+    {
+        glideCoefficient = 1.0f;
+        return;
+    }
+
+    const double seconds = juce::jmax (0.001, params.glideTime->load() * 0.001);
+    glideCoefficient = (float) (1.0 - std::exp (-1.0 / (seconds * sampleRate)));
+}
+
+//==============================================================================
+bool SynthVoice::canPlaySound (juce::SynthesiserSound* sound)
+{
+    return dynamic_cast<SynthSound*> (sound) != nullptr;
+}
+
+void SynthVoice::startNote (int midiNoteNumber, float velocity,
+                            juce::SynthesiserSound*, int currentPitchWheelPosition)
+{
+    if (params.glideTime == nullptr)
+        return;
+
+    currentNote   = midiNoteNumber;
+    noteVelocity  = velocity;
+    pitchWheelValue = currentPitchWheelPosition;
+
+    const float velSens = params.velSens->load() * 0.01f;
+    velocityGain = juce::jlimit (0.0f, 2.0f, (1.0f - velSens) + velSens * velocity);
+
+    targetFreq  = juce::MidiMessage::getMidiNoteInHertz (midiNoteNumber);
+    currentFreq = targetFreq;
+    glideActive = false;
+
+    updateEnvelopeParameters();
+    ampEnv.reset();
+    modEnv.reset();
+    ampEnv.noteOn();
+    modEnv.noteOn();
+    resetFilters();
+
+    if (params.lfoRetrig->load() > 0.5f)
+    {
+        lfoPhase = 0.0f;
+        lfoHoldValue = random.nextFloat() * 2.0f - 1.0f;
+    }
+}
+
+void SynthVoice::stopNote (float, bool allowTailOff)
+{
+    if (allowTailOff)
+    {
+        ampEnv.noteOff();
+        modEnv.noteOff();
+    }
+    else
+    {
+        ampEnv.reset();
+        modEnv.reset();
+        clearCurrentNote();
+    }
+}
+
+void SynthVoice::legatoTo (int newNote, float velocity, bool retrigger, bool glide)
+{
+    if (params.glideTime == nullptr)
+        return;
+
+    currentNote = newNote;
+    targetFreq  = juce::MidiMessage::getMidiNoteInHertz (newNote);
+
+    if (velocity > 0.0f)
+    {
+        noteVelocity = velocity;
+        const float velSens = params.velSens->load() * 0.01f;
+        velocityGain = juce::jlimit (0.0f, 2.0f, (1.0f - velSens) + velSens * velocity);
+    }
+
+    if (glide && params.glideTime->load() > 0.5f)
+        glideActive = true;
+    else
+    {
+        currentFreq = targetFreq;
+        glideActive = false;
+    }
+
+    if (retrigger)
+    {
+        ampEnv.reset();
+        modEnv.reset();
+        ampEnv.noteOn();
+        modEnv.noteOn();
+        resetFilters();
+    }
+}
+
+void SynthVoice::pitchWheelMoved (int newValue)
+{
+    pitchWheelValue = newValue;
+}
+
+void SynthVoice::controllerMoved (int controllerNumber, int newValue)
+{
+    if (controllerNumber == 1)
+        modWheel = juce::jlimit (0.0f, 1.0f, newValue / 127.0f);
+}
+
+//==============================================================================
+float SynthVoice::nextLfoSample() noexcept
+{
+    lfoPhase += lfoIncrement;
+
+    if (lfoPhase >= 1.0f)
+    {
+        lfoPhase -= std::floor (lfoPhase);
+        lfoHoldValue = random.nextFloat() * 2.0f - 1.0f;
+    }
+
+    const int wave = (int) params.lfoWave->load();
+
+    switch (wave)
+    {
+        case 0:  return std::sin (juce::MathConstants<float>::twoPi * lfoPhase);
+        case 1:  return 4.0f * std::abs (lfoPhase - 0.5f) - 1.0f;
+        case 2:  return 2.0f * lfoPhase - 1.0f;
+        case 3:  return lfoPhase < 0.5f ? 1.0f : -1.0f;
+        default: return lfoHoldValue;
+    }
+}
+
+//==============================================================================
+void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples)
+{
+    if (! isVoiceActive() || currentNote < 0 || params.oscWave[0] == nullptr || numSamples <= 0)
+        return;
+
+    const bool stereo = outputBuffer.getNumChannels() > 1;
+    float* left  = outputBuffer.getWritePointer (0, startSample);
+    float* right = stereo ? outputBuffer.getWritePointer (1, startSample) : nullptr;
+
+    //== per-block parameter snapshot ==========================================
+    const int   wave[3]   = { (int) params.oscWave[0]->load(), (int) params.oscWave[1]->load(), (int) params.oscWave[2]->load() };
+    const float level[3]  = { params.oscLevel[0]->load(), params.oscLevel[1]->load(), params.oscLevel[2]->load() };
+    float       ratio[3]  = { params.oscRatio[0]->load(), params.oscRatio[1]->load(), params.oscRatio[2]->load() };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        ratio[i] = juce::jmax (0.001f, ratio[i]);
+        oscFineRatio[i] = std::exp2 (params.oscFine[i]->load() / 1200.0f);
+    }
+
+    const float fm21Base = params.fm21->load();
+    const float fm32Base = params.fm32->load();
+    const float fm31Base = params.fm31->load();
+    const float fmEnvAmt = params.fmEnvDepth->load();
+
+    const int   unisonCount = juce::jlimit (1, maxUnison, (int) params.unisonVoices->load());
+    const float detuneCents = params.unisonDetune->load();
+    const float spread      = params.unisonSpread->load();
+
+    for (int u = 0; u < maxUnison; ++u)
+    {
+        const float t = unisonCount > 1 ? (2.0f * (float) u / (float) (unisonCount - 1) - 1.0f) : 0.0f;
+        unisonRatio[u] = std::exp2 (detuneCents * t / 1200.0f);
+
+        const float pan   = juce::jlimit (-1.0f, 1.0f, t * spread);
+        const float angle = (pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+        unisonPanL[u] = std::cos (angle);
+        unisonPanR[u] = std::sin (angle);
+    }
+
+    const float unisonGain = 1.0f / std::sqrt ((float) unisonCount);
+
+    //== filter ===============================================================
+    const int   filterTypeIndex = juce::jlimit (0, 3, (int) params.filterType->load());
+    const bool  lp24       = filterTypeIndex == 1;
+    const float cutoffBase = params.filterCutoff->load();
+    const float resonance  = juce::jlimit (0.0f, 0.98f, params.filterRes->load());
+    const float filterEnvAmt   = params.filterEnvAmt->load();
+    const float lfoFilterAmt   = params.lfoFilterAmt->load();
+    const float filterMaxHz    = (float) juce::jmin (sampleRate * 0.45, 20000.0);
+
+    {
+        juce::dsp::StateVariableTPTFilterType type = juce::dsp::StateVariableTPTFilterType::lowpass;
+
+        if (filterTypeIndex == 2)      type = juce::dsp::StateVariableTPTFilterType::bandpass;
+        else if (filterTypeIndex == 3) type = juce::dsp::StateVariableTPTFilterType::highpass;
+
+        filterStage1.setType (type);
+        filterStage2.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+        filterStage1.setResonance (resonance);
+        filterStage2.setResonance (resonance);
+    }
+
+    //== LFO ==================================================================
+    float lfoRateHz = params.lfoRate->load();
+
+    if (params.lfoSync->load() > 0.5f)
+    {
+        const int divIndex = juce::jlimit (0, numLfoDivs - 1, (int) params.lfoDiv->load());
+        const double beats = juce::jmax (0.05, (double) lfoDivBeats[divIndex]);
+        lfoRateHz = (float) ((tempoBpm / 60.0) / beats);
+    }
+
+    lfoIncrement = juce::jlimit (0.0f, 0.45f, lfoRateHz / (float) sampleRate);
+
+    const float lfoPitchAmt = params.lfoPitchAmt->load();
+    const float lfoFmAmt    = params.lfoFmAmt->load();
+
+    //== performance ==========================================================
+    const float velSens = params.velSens->load() * 0.01f;
+    juce::ignoreUnused (velSens);
+    juce::ignoreUnused (noteVelocity);
+
+    const float bendSemitones = ((float) pitchWheelValue - 8192.0f) / 8192.0f * 2.0f;
+    const float vibratoDepth  = lfoPitchAmt * 2.0f + modWheel * 0.5f;
+
+    updateEnvelopeParameters();
+    computeGlideCoefficient();
+
+    cutoffSmoothed.setTargetValue (cutoffBase);
+
+    const float baseCutoff = cutoffSmoothed.getCurrentValue();
+
+    //== sample loop ==========================================================
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (glideActive)
+        {
+            currentFreq += (targetFreq - currentFreq) * glideCoefficient;
+
+            if (std::abs (targetFreq - currentFreq) < 0.05)
+            {
+                currentFreq = targetFreq;
+                glideActive = false;
+            }
+        }
+
+        const float lfo = nextLfoSample();
+        const float lfoDepth = 1.0f + lfo * lfoFmAmt;
+
+        const float modValue = modEnv.getNextSample();
+        const float ampValue = ampEnv.getNextSample();
+
+        const double freq = currentFreq * std::exp2 ((bendSemitones + lfo * vibratoDepth) / 12.0);
+
+        const float envDepth = 1.0f + modValue * fmEnvAmt;
+        const float idx21 = juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth);
+        const float idx32 = juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth);
+        const float idx31 = juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth);
+
+        float sumL = 0.0f, sumR = 0.0f;
+
+        for (int u = 0; u < unisonCount; ++u)
+        {
+            const float baseFreq = (float) (freq * (double) unisonRatio[u]);
+
+            const float inc1 = baseFreq * ratio[0] * oscFineRatio[0] / (float) sampleRate;
+            const float inc2 = baseFreq * ratio[1] * oscFineRatio[1] / (float) sampleRate;
+            const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] / (float) sampleRate;
+
+            const float phase3 = oscPhase[2][u];
+            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3);
+            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2);
+            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1);
+
+            const float sample = s1 * level[0] + s2 * level[1] + s3 * level[2];
+
+            oscPhase[0][u] = fm3::wrapPhase (oscPhase[0][u] + inc1);
+            oscPhase[1][u] = fm3::wrapPhase (oscPhase[1][u] + inc2);
+            oscPhase[2][u] = fm3::wrapPhase (oscPhase[2][u] + inc3);
+
+            sumL += sample * unisonPanL[u];
+            sumR += sample * unisonPanR[u];
+        }
+
+        sumL *= unisonGain;
+        sumR *= unisonGain;
+
+        if ((i & 7) == 0)
+        {
+            const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
+                baseCutoff * std::exp2 (filterEnvAmt * modValue * filterEnvOctaves
+                                          + lfoFilterAmt * lfo * lfoFilterOctaves));
+
+            filterStage1.setCutoffFrequency (cutoff);
+            filterStage2.setCutoffFrequency (cutoff);
+        }
+
+        float filteredL = filterStage1.processSample (0, sumL);
+        float filteredR = filterStage1.processSample (1, sumR);
+
+        if (lp24)
+        {
+            filteredL = filterStage2.processSample (0, filteredL);
+            filteredR = filterStage2.processSample (1, filteredR);
+        }
+
+        const float gain = ampValue * velocityGain;
+        left[i] += filteredL * gain;
+
+        if (right != nullptr)
+            right[i] += filteredR * gain;
+
+        if (! ampEnv.isActive() && ! modEnv.isActive())
+        {
+            ampEnv.reset();
+            clearCurrentNote();
+            break;
+        }
+    }
+
+    if (! ampEnv.isActive() && isVoiceActive())
+        clearCurrentNote();
+}

@@ -1,0 +1,181 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+#include <cmath>
+
+//==============================================================================
+/** Small shared DSP helpers used by the voice and by the UI wave preview. */
+namespace fm3
+{
+    inline float wrapPhase (float phase) noexcept
+    {
+        phase -= std::floor (phase);
+        return phase;
+    }
+
+    /** PolyBLEP residual for band-limiting Saw / Square edges. t and dt are in cycles. */
+    inline float polyBlep (float t, float dt) noexcept
+    {
+        if (dt <= 0.0f)
+            return 0.0f;
+
+        if (t < dt)
+        {
+            t /= dt;
+            return t + t - t * t - 1.0f;
+        }
+
+        if (t > 1.0f - dt)
+        {
+            t = (t - 1.0f) / dt;
+            return t * t + t + t + 1.0f;
+        }
+
+        return 0.0f;
+    }
+
+    /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square. */
+    inline float oscillatorSample (int wave, float phase, float dt) noexcept
+    {
+        phase = wrapPhase (phase);
+
+        switch (wave)
+        {
+            case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
+            case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
+            case 2:  return 2.0f * phase - 1.0f - polyBlep (phase, dt);
+            default: return (phase < 0.5f ? 1.0f : -1.0f)
+                            + polyBlep (phase, dt)
+                            - polyBlep (wrapPhase (phase + 0.5f), dt);
+        }
+    }
+
+    inline const juce::StringArray& waveformNames()
+    {
+        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square" };
+        return names;
+    }
+
+    inline const juce::StringArray& lfoWaveformNames()
+    {
+        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square", "S&H" };
+        return names;
+    }
+}
+
+//==============================================================================
+struct SynthSound : public juce::SynthesiserSound
+{
+    bool appliesToNote (int) override    { return true; }
+    bool appliesToChannel (int) override { return true; }
+};
+
+//==============================================================================
+class SynthVoice : public juce::SynthesiserVoice
+{
+public:
+    static constexpr int maxUnison = 8;
+
+    SynthVoice() = default;
+
+    //== Setup =================================================================
+    void cacheParameters (juce::AudioProcessorValueTreeState& apvts);
+    void prepare (double newSampleRate, int maxBlockSize);
+
+    //== Driven by the Synthesiser / processor =================================
+    void setTempo (double bpm) noexcept              { tempoBpm = bpm; }
+    void legatoTo (int newNote, float velocity, bool retrigger, bool glide);
+    int getCurrentNote() const noexcept              { return currentNote; }
+
+    bool canPlaySound (juce::SynthesiserSound* sound) override;
+    void startNote (int midiNoteNumber, float velocity,
+                    juce::SynthesiserSound* sound, int currentPitchWheelPosition) override;
+    void stopNote (float velocity, bool allowTailOff) override;
+    void pitchWheelMoved (int newValue) override;
+    void controllerMoved (int controllerNumber, int newValue) override;
+    void setCurrentPlaybackSampleRate (double newRate) override;
+    void renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
+                          int startSample, int numSamples) override;
+
+private:
+    struct Params
+    {
+        std::atomic<float>* oscWave[3]   { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscRatio[3]  { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscFine[3]   { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscLevel[3]  { nullptr, nullptr, nullptr };
+        std::atomic<float>* fm21         { nullptr };
+        std::atomic<float>* fm32         { nullptr };
+        std::atomic<float>* fm31         { nullptr };
+        std::atomic<float>* fmEnvDepth   { nullptr };
+        std::atomic<float>* unisonVoices { nullptr };
+        std::atomic<float>* unisonDetune { nullptr };
+        std::atomic<float>* unisonSpread { nullptr };
+        std::atomic<float>* filterType   { nullptr };
+        std::atomic<float>* filterCutoff { nullptr };
+        std::atomic<float>* filterRes    { nullptr };
+        std::atomic<float>* filterEnvAmt { nullptr };
+        std::atomic<float>* lfoWave      { nullptr };
+        std::atomic<float>* lfoSync      { nullptr };
+        std::atomic<float>* lfoRetrig    { nullptr };
+        std::atomic<float>* lfoRate      { nullptr };
+        std::atomic<float>* lfoDiv       { nullptr };
+        std::atomic<float>* lfoFilterAmt { nullptr };
+        std::atomic<float>* lfoPitchAmt  { nullptr };
+        std::atomic<float>* lfoFmAmt     { nullptr };
+        std::atomic<float>* ampAttack    { nullptr };
+        std::atomic<float>* ampDecay     { nullptr };
+        std::atomic<float>* ampSustain   { nullptr };
+        std::atomic<float>* ampRelease   { nullptr };
+        std::atomic<float>* modAttack    { nullptr };
+        std::atomic<float>* modDecay     { nullptr };
+        std::atomic<float>* modSustain   { nullptr };
+        std::atomic<float>* modRelease   { nullptr };
+        std::atomic<float>* velSens      { nullptr };
+        std::atomic<float>* glideTime    { nullptr };
+    };
+
+    void resetFilters();
+    void updateEnvelopeParameters();
+    void computeGlideCoefficient();
+    float nextLfoSample() noexcept;
+
+    Params params;
+
+    double sampleRate = 44100.0;
+    double tempoBpm   = 120.0;
+
+    int   currentNote      = -1;
+    float noteVelocity     = 1.0f;
+    float velocityGain     = 1.0f;
+    int   pitchWheelValue  = 8192;
+    float modWheel         = 0.0f;
+
+    double currentFreq = 0.0;
+    double targetFreq  = 0.0;
+    float  glideCoefficient = 1.0f;
+    bool   glideActive = false;
+
+    float oscPhase[3][maxUnison] {};
+    float unisonRatio[maxUnison] {};
+    float unisonPanL[maxUnison] {};
+    float unisonPanR[maxUnison] {};
+    float oscFineRatio[3] { 1.0f, 1.0f, 1.0f };
+
+    juce::ADSR ampEnv;
+    juce::ADSR modEnv;
+
+    juce::dsp::StateVariableTPTFilter<float> filterStage1;
+    juce::dsp::StateVariableTPTFilter<float> filterStage2;
+
+    juce::SmoothedValue<float> cutoffSmoothed;
+
+    // LFO state
+    float lfoPhase     = 0.0f;
+    float lfoIncrement = 0.0f;
+    float lfoHoldValue = 0.0f;
+    juce::Random random;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SynthVoice)
+};

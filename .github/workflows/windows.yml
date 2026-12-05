@@ -1,0 +1,82 @@
+name: Windows build
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Smoove (Windows / MSVC x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S FMSynth -B build
+          -G "Visual Studio 17 2022" -A x64
+          -DFMSYNTH_COPY_PLUGIN_AFTER_BUILD=OFF
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify Smoove.vst3
+        shell: pwsh
+        run: |
+          $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
+
+          if (-not (Test-Path -LiteralPath $vst3)) {
+            Write-Host 'Built VST3 artefact folders:'
+            Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'build') -Recurse -Directory -Filter '*.vst3' -ErrorAction SilentlyContinue |
+              ForEach-Object { $_.FullName }
+            throw "Smoove.vst3 was not produced at $vst3"
+          }
+
+          $binary = Get-ChildItem -LiteralPath $vst3 -Recurse -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -eq 'Smoove.vst3' } |
+                    Select-Object -First 1
+
+          if ($null -eq $binary) {
+            throw "The Smoove.vst3 bundle at $vst3 does not contain the Smoove.vst3 plugin binary"
+          }
+
+          if ($binary.Length -le 0) {
+            throw "Smoove.vst3 is empty"
+          }
+
+          "Smoove.vst3 produced: $($binary.FullName) ($($binary.Length) bytes)"
+
+      - name: Upload Smoove.vst3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smoove-windows-vst3
+          path: build/FMSynth_artefacts/Release/VST3/Smoove.vst3
+          if-no-files-found: error
+
+      - name: Package Smoove.vst3 for release
+        shell: pwsh
+        run: |
+          $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
+          $zip  = Join-Path $env:GITHUB_WORKSPACE 'Smoove-windows-x64-vst3.zip'
+
+          Compress-Archive -LiteralPath $vst3 -DestinationPath $zip -Force
+
+          "Packaged $zip"
+
+      - name: Publish Smoove.vst3
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Smoove 1.0.0 (Windows x64 VST3)
+          files: Smoove-windows-x64-vst3.zip
