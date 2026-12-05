@@ -28,7 +28,10 @@ jobs:
         id: configure
         shell: pwsh
         run: |
+          # The runner sets $ErrorActionPreference = 'Stop'; merging native
+          # stderr would then throw before anything is recorded.
           $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = 'Continue'
 
           cmake --version
           cmake --help | Select-String -Pattern '^  \* ' | ForEach-Object { $_.Line }
@@ -49,7 +52,10 @@ jobs:
         id: build
         shell: pwsh
         run: |
+          # The runner sets $ErrorActionPreference = 'Stop'; merging native
+          # stderr would then throw before the capture below.
           $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = 'Continue'
 
           $out  = cmake --build build --config Release --parallel 2>&1
           $code = $LASTEXITCODE
