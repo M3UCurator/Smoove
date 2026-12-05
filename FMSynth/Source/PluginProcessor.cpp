@@ -501,3 +501,10 @@ SynthVoice* FMSynthAudioProcessor::FM3Synthesiser::getActiveVoice() const
 
     return nullptr;
 }
+
+//==============================================================================
+// Entry point the JUCE VST3 and standalone clients link against.
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new FMSynthAudioProcessor();
+}
