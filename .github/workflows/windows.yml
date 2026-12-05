@@ -154,7 +154,7 @@ jobs:
           "Smoove.vst3 produced: $($binary.FullName) ($($binary.Length) bytes)"
 
       - name: Upload Smoove.vst3
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: Smoove-windows-vst3
           path: build/FMSynth_artefacts/Release/VST3/Smoove.vst3
