@@ -486,7 +486,7 @@ void FMSynthAudioProcessorEditor::resized()
 
         // Three stacked rows in a short card leave ~17 px rotaries, so below
         // ~150 px use two columns: chorus + master left, delay full height right.
-        if (inner.getHeight() < 150)
+        if (inner.getHeight() < 150 && inner.getWidth() >= 236)
         {
             const int leftW = juce::jlimit (96, juce::jmax (96, inner.getWidth() - 100),
                                             juce::roundToInt (inner.getWidth() * 0.4f));
@@ -515,7 +515,7 @@ void FMSynthAudioProcessorEditor::resized()
                 masterKnobs[1]->setBounds (r.reduced (1, 0));
             }
 
-            {   // delay: switches left, four knobs across the tall column
+            {   // delay: switches left, then 4 across or 2x2 depending on room
                 auto r = inner;
 
                 auto switches = r.removeFromLeft (juce::jmax (54, juce::roundToInt (r.getWidth() * 0.3f)));
@@ -523,10 +523,28 @@ void FMSynthAudioProcessorEditor::resized()
                 delayChoices[0]->setBounds (switches.reduced (0, 1));
 
                 r.removeFromLeft (4);
-                const int knobW = r.getWidth() / 4;
 
-                for (int i = 0; i < 4; ++i)
-                    delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+                // A 23 px knob cannot hold a value box without clipping it,
+                // so use two rows when four across would be too narrow.
+                if (r.getWidth() / 4 < 34)
+                {
+                    auto delayRows = smoove::ui::splitVertical<2> (r, 4);
+
+                    for (int row = 0; row < 2; ++row)
+                    {
+                        auto slots = smoove::ui::splitHorizontal<2> (delayRows[row], 4);
+
+                        for (int col = 0; col < 2; ++col)
+                            delayKnobs[row * 2 + col]->setBounds (slots[(size_t) col].reduced (1, 0));
+                    }
+                }
+                else
+                {
+                    const int knobW = r.getWidth() / 4;
+
+                    for (int i = 0; i < 4; ++i)
+                        delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+                }
             }
         }
         else
