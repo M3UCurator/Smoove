@@ -7,6 +7,9 @@
 class PresetManager
 {
 public:
+    /** Presets (and host sessions) record this so future fields stay readable. */
+    static constexpr int presetFormatVersion = 2;
+
     explicit PresetManager (juce::AudioProcessorValueTreeState& stateToUse);
 
     int getNumPresets() const;

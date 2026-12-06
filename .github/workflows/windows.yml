@@ -85,6 +85,14 @@ jobs:
             exit $code
           }
 
+      - name: Run offline DSP tests
+        shell: pwsh
+        run: |
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            throw "ctest failed with exit code $LASTEXITCODE"
+          }
+
       - name: Record failed build log
         if: steps.build.outcome == 'failure' && github.event_name != 'pull_request'
         shell: pwsh
@@ -153,6 +161,45 @@ jobs:
 
           "Smoove.vst3 produced: $($binary.FullName) ($($binary.Length) bytes)"
 
+      - name: Check the bundle needs no VC++ redistributable
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3\Contents\x86_64-win\Smoove.vst3'
+
+          # A static C runtime leaves no MSVCP140 / VCRUNTIME140 import behind.
+          $text = [System.Text.Encoding]::ASCII.GetString ([System.IO.File]::ReadAllBytes ($binary))
+
+          foreach ($dll in @('MSVCP140.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll')) {
+            if ($text.Contains($dll)) {
+              throw "The bundle still imports $dll; the runtime is not static"
+            }
+          }
+
+          Write-Host 'The bundle carries a static C runtime.'
+
+      - name: Validate Smoove.vst3 (load / editor resize)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $zip   = Join-Path $env:RUNNER_TEMP 'pluginval.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'pluginval'
+
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force
+
+          $exe = Get-ChildItem -Path $tools -Recurse -Filter 'pluginval.exe' | Select-Object -First 1
+          if ($null -eq $exe) {
+            throw 'pluginval.exe was not found in the downloaded archive'
+          }
+
+          $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
+
+          # GUI tests stay on so pluginval also opens and resizes the editor.
+          & $exe.FullName --strictness-level 5 --validate-in-process --verbose "$vst3"
+          if ($LASTEXITCODE -ne 0) {
+            throw "pluginval failed with exit code $LASTEXITCODE"
+          }
+
       - name: Upload Smoove.vst3
         uses: actions/upload-artifact@v6
         with:
@@ -215,7 +262,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { 'v1.0.0' }
+          # The version lives in FMSynth/CMakeLists.txt, so the asset tag follows it.
+          $versionLine = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'FMSynth/CMakeLists.txt') `
+                                       -Pattern 'project\(FMSynth VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)'
+
+          if ($null -eq $versionLine) {
+            throw 'Could not read the project version from FMSynth/CMakeLists.txt'
+          }
+
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { "v$version" }
           $asset = Join-Path $env:GITHUB_WORKSPACE 'Smoove-windows-x64-vst3.zip'
 
           gh release view $tag 2>$null

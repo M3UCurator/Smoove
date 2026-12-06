@@ -2,6 +2,13 @@ cmake_minimum_required(VERSION 3.22)
 
 project(FMSynth VERSION 1.0.0)
 
+# Link the C runtime statically so a Windows host does not need the
+# VC++ 2015-2022 redistributable installed. Set before the JUCE targets
+# exist so every JUCE module links against the same runtime.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(FMSYNTH_COPY_PLUGIN_AFTER_BUILD
     "Copy the built plug-in into the system plug-in folder after building" ON)
 
@@ -69,3 +76,33 @@ target_link_libraries(FMSynth
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+#== Offline DSP regression tests =============================================
+# A tiny console runner over the voice DSP and the shared value formatter,
+# so a CI run can catch broken audio maths without a plug-in host.
+option(FMSYNTH_BUILD_TESTS "Build the offline DSP regression tests" ON)
+
+if(FMSYNTH_BUILD_TESTS)
+    juce_add_console_app(SmooveTests PRODUCT_NAME "SmooveTests")
+
+    target_sources(SmooveTests PRIVATE Tests/SmooveTests.cpp)
+    target_include_directories(SmooveTests PRIVATE Source)
+
+    target_compile_definitions(SmooveTests
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+    )
+
+    target_link_libraries(SmooveTests
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+
+    enable_testing()
+    add_test(NAME smoove-dsp COMMAND SmooveTests)
+endif()

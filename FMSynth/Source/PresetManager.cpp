@@ -240,6 +240,12 @@ void PresetManager::loadPreset (int index)
         {
             auto tree = juce::ValueTree::fromXml (*xml);
 
+            // Refuse a preset written by a newer Smoove instead of loading
+            // fields this parameter set does not know about. Presets saved
+            // before the version existed count as format 1.
+            if ((int) tree.getProperty ("presetFormat", 1) > presetFormatVersion)
+                return;
+
             if (tree.isValid())
                 apvts.replaceState (tree);
         }
@@ -281,6 +287,7 @@ bool PresetManager::saveUserPreset (const juce::String& name)
 
     auto state = apvts.copyState();
     state.setProperty ("presetName", name, nullptr);
+    state.setProperty ("presetFormat", presetFormatVersion, nullptr);
 
     auto xml = state.createXml();
     if (xml == nullptr || ! xml->writeTo (file))

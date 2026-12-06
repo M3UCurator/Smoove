@@ -426,6 +426,7 @@ void FMSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("presetName", presetManager.getCurrentPresetName(), nullptr);
+    state.setProperty ("presetFormat", PresetManager::presetFormatVersion, nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -440,8 +441,15 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
 
     auto tree = juce::ValueTree::fromXml (*xml);
 
-    if (tree.isValid())
-        apvts.replaceState (tree);
+    if (! tree.isValid())
+        return;
+
+    // A session saved by a newer Smoove keeps this one on its current state
+    // rather than half-loading unknown fields. Older sessions load as format 1.
+    if ((int) tree.getProperty ("presetFormat", 1) > PresetManager::presetFormatVersion)
+        return;
+
+    apvts.replaceState (tree);
 }
 
 //==============================================================================

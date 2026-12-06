@@ -154,6 +154,15 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset })
         addAndMakeVisible (*button);
 
+    presetBox.setTitle ("Preset");
+    presetBox.setDescription ("Preset - choose from the list");
+
+    presetList.setTitle ("Preset browser");
+    prevPreset.setTitle ("Previous preset");
+    nextPreset.setTitle ("Next preset");
+    savePreset.setTitle ("Save preset");
+    deletePreset.setTitle ("Delete preset");
+
     prevPreset.onClick = [this] { processor.presetManager.previousPreset(); refreshPresetBox(); };
     nextPreset.onClick = [this] { processor.presetManager.nextPreset(); refreshPresetBox(); };
     savePreset.onClick = [this] { showSavePresetDialog(); };

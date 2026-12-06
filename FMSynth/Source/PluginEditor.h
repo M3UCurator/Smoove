@@ -58,6 +58,10 @@ private:
             name.setJustificationType (juce::Justification::centred);
             name.setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
             addAndMakeVisible (name);
+
+            // Screen readers announce the parameter, not just the knob.
+            slider.setTitle (displayName);
+            slider.setDescription (displayName + " - drag up or down to adjust");
         }
 
         void resized() override
@@ -93,6 +97,8 @@ private:
                 box.addItemList (p->getAllValueStrings(), 1);
 
             box.setJustificationType (juce::Justification::centred);
+            box.setTitle (displayName.isNotEmpty() ? displayName : paramId);
+            box.setDescription ((displayName.isNotEmpty() ? displayName : paramId) + " - choose from the list");
             addAndMakeVisible (box);
 
             if (displayName.isNotEmpty())
@@ -142,6 +148,8 @@ private:
             : attachment (state, paramId, button)
         {
             button.setButtonText (displayName);
+            button.setTitle (displayName);
+            button.setDescription (displayName + " - toggle on or off");
             addAndMakeVisible (button);
         }
 
