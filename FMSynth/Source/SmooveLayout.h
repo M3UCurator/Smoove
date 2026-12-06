@@ -8,12 +8,65 @@
 namespace smoove::ui
 {
 
+template <size_t N>
+std::array<juce::Rectangle<int>, N> splitHorizontal (juce::Rectangle<int> row, int gap = 6)
+{
+    std::array<juce::Rectangle<int>, N> slots {};
+    if (N == 0 || row.isEmpty())
+        return slots;
+
+    const int totalGap = gap * static_cast<int> (N - 1);
+    const int usableW = juce::jmax (0, row.getWidth() - totalGap);
+    const int baseW = usableW / static_cast<int> (N);
+    int remainder = usableW % static_cast<int> (N);
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        const int w = baseW + (remainder > 0 ? 1 : 0);
+        if (remainder > 0)
+            --remainder;
+
+        slots[i] = row.removeFromLeft (w);
+        if (i + 1 < N)
+            row.removeFromLeft (gap);
+    }
+    return slots;
+}
+
+template <size_t N>
+std::array<juce::Rectangle<int>, N> splitVertical (juce::Rectangle<int> col, int gap = 6)
+{
+    std::array<juce::Rectangle<int>, N> slots {};
+    if (N == 0 || col.isEmpty())
+        return slots;
+
+    const int totalGap = gap * static_cast<int> (N - 1);
+    const int usableH = juce::jmax (0, col.getHeight() - totalGap);
+    const int baseH = usableH / static_cast<int> (N);
+    int remainder = usableH % static_cast<int> (N);
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        const int h = baseH + (remainder > 0 ? 1 : 0);
+        if (remainder > 0)
+            --remainder;
+
+        slots[i] = col.removeFromTop (h);
+        if (i + 1 < N)
+            col.removeFromTop (gap);
+    }
+    return slots;
+}
+
 /**
  * Memory-lean workstation layout for Smoove:
  * Omits large full-width waveform stages and multi-lane sample stackers,
  * giving OSC 1-3 + FM Matrix upper center space and LFO + Mod Envelope +
  * routing/utility lower center space alongside the left browser, right
  * stacked modules, macro strip, and keyboard bar.
+ *
+ * One pass owns every card zone, including the center sub-zones, so the
+ * editor never has to recompute proportions on its own.
  */
 struct WorkstationBounds
 {
@@ -24,6 +77,13 @@ struct WorkstationBounds
     juce::Rectangle<int> rightColumn;  // Stacked Amp / Filter / FX / Matrix cards
     juce::Rectangle<int> macroStrip;   // Quick-mod / macro row above keyboard
     juce::Rectangle<int> keyboardBar;  // Bottom MIDI/piano strip
+
+    // Center sub-zones, carved here so a single pass decides every card.
+    juce::Rectangle<int> oscStackArea;
+    juce::Rectangle<int> fmMatrixArea;
+    juce::Rectangle<int> lfoArea;
+    juce::Rectangle<int> modEnvArea;
+    juce::Rectangle<int> utilityArea;
 
     static WorkstationBounds compute(juce::Rectangle<int> area, int pad = 6, int gap = 6)
     {
@@ -73,59 +133,29 @@ struct WorkstationBounds
         bounds.removeFromTop(gap);
         out.centerBottom = bounds;
 
+        // Upper center: ~66% OSC 1-3, ~34% FM Matrix, never squeezing the
+        // oscillator stack past a usable width.
+        {
+            auto top = out.centerTop;
+            int fmW = juce::jlimit(120, 260, juce::roundToInt(top.getWidth() * 0.34f));
+            fmW = juce::jmin(fmW, juce::jmax(48, top.getWidth() - 120));
+
+            out.fmMatrixArea = top.removeFromRight(fmW);
+            top.removeFromRight(gap);
+            out.oscStackArea = top;
+        }
+
+        // Lower center: LFO + Mod Envelope + compact routing/utility.
+        {
+            auto bottom = splitHorizontal<3>(out.centerBottom, gap);
+            out.lfoArea     = bottom[0];
+            out.modEnvArea  = bottom[1];
+            out.utilityArea = bottom[2];
+        }
+
         return out;
     }
 };
-
-template <size_t N>
-std::array<juce::Rectangle<int>, N> splitHorizontal(juce::Rectangle<int> row, int gap = 6)
-{
-    std::array<juce::Rectangle<int>, N> slots {};
-    if (N == 0 || row.isEmpty())
-        return slots;
-
-    const int totalGap = gap * static_cast<int>(N - 1);
-    const int usableW = juce::jmax(0, row.getWidth() - totalGap);
-    const int baseW = usableW / static_cast<int>(N);
-    int remainder = usableW % static_cast<int>(N);
-
-    for (size_t i = 0; i < N; ++i)
-    {
-        const int w = baseW + (remainder > 0 ? 1 : 0);
-        if (remainder > 0)
-            --remainder;
-
-        slots[i] = row.removeFromLeft(w);
-        if (i + 1 < N)
-            row.removeFromLeft(gap);
-    }
-    return slots;
-}
-
-template <size_t N>
-std::array<juce::Rectangle<int>, N> splitVertical(juce::Rectangle<int> col, int gap = 6)
-{
-    std::array<juce::Rectangle<int>, N> slots {};
-    if (N == 0 || col.isEmpty())
-        return slots;
-
-    const int totalGap = gap * static_cast<int>(N - 1);
-    const int usableH = juce::jmax(0, col.getHeight() - totalGap);
-    const int baseH = usableH / static_cast<int>(N);
-    int remainder = usableH % static_cast<int>(N);
-
-    for (size_t i = 0; i < N; ++i)
-    {
-        const int h = baseH + (remainder > 0 ? 1 : 0);
-        if (remainder > 0)
-            --remainder;
-
-        slots[i] = col.removeFromTop(h);
-        if (i + 1 < N)
-            col.removeFromTop(gap);
-    }
-    return slots;
-}
 
 /**
  * Lightweight container card for grouping existing Smoove modules

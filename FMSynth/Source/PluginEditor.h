@@ -5,7 +5,7 @@
 
 #include "PluginProcessor.h"
 #include "SmooveLayout.h"
-#include "SmooveEditorWiring.h"
+#include "SmooveLookAndFeel.h"
 
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -43,14 +43,9 @@ private:
         void resized() override
         {
             auto r = getLocalBounds();
-            const int labelH = juce::jlimit (8, 13,
-                juce::roundToInt ((float) r.getHeight() * (isCompact ? 0.28f : 0.2f)));
+            const int labelH = smoove::ui::SmooveLookAndFeel::captionLabelHeight (r.getHeight(), isCompact);
 
-            if (isCompact)
-                name.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-            else
-                name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
-                                                             juce::Font::bold)));
+            name.setFont (smoove::ui::SmooveLookAndFeel::captionFont (labelH, isCompact));
 
             name.setBounds (r.removeFromTop (labelH));
 
@@ -96,14 +91,9 @@ private:
 
             if (name.getText().isNotEmpty())
             {
-                const int labelH = juce::jlimit (8, 13,
-                    juce::roundToInt ((float) r.getHeight() * 0.3f));
+                const int labelH = smoove::ui::SmooveLookAndFeel::captionLabelHeight (r.getHeight(), isCompact);
 
-                if (isCompact)
-                    name.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-                else
-                    name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
-                                                                 juce::Font::bold)));
+                name.setFont (smoove::ui::SmooveLookAndFeel::captionFont (labelH, isCompact));
 
                 name.setBounds (r.removeFromTop (labelH));
             }
@@ -465,12 +455,12 @@ private:
     ModuleCard browseCard   { "PRESETS & CONTENT" };
     ModuleCard oscCard      { "OSCILLATORS" };
     ModuleCard fmCard       { "FM MATRIX" };
-    ModuleCard lfoCard      { "LFO 1 & 2" };
-    ModuleCard modEnvCard   { "MOD ENVELOPES" };
-    ModuleCard utilCard     { "ROUTING & MATRIX" };
+        ModuleCard lfoCard       { "LFO" };
+    ModuleCard modEnvCard   { "MOD ENVELOPE" };
+    ModuleCard utilCard     { "ROUTING" };
     ModuleCard ampEnvCard   { "AMP ENVELOPE" };
-    ModuleCard filterCard   { "FILTER 1" };
-    ModuleCard fxCard       { "SHAPER / FX" };
+    ModuleCard filterCard   { "FILTER" };
+    ModuleCard fxCard       { "FX" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;

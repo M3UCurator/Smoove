@@ -338,13 +338,12 @@ void FMSynthAudioProcessorEditor::paint (juce::Graphics& g)
 void FMSynthAudioProcessorEditor::resized()
 {
     const auto wb = smoove::ui::WorkstationBounds::compute (getLocalBounds());
-    const auto cz = smoove::ui::CenterZones::compute (wb);
 
-    oscCard.setBounds (cz.oscStackArea);
-    fmCard.setBounds (cz.fmMatrixArea);
-    lfoCard.setBounds (cz.lfoArea);
-    modEnvCard.setBounds (cz.modEnvArea);
-    utilCard.setBounds (cz.utilityArea);
+    oscCard.setBounds (wb.oscStackArea);
+    fmCard.setBounds (wb.fmMatrixArea);
+    lfoCard.setBounds (wb.lfoArea);
+    modEnvCard.setBounds (wb.modEnvArea);
+    utilCard.setBounds (wb.utilityArea);
 
     browseCard.setBounds (wb.browserPanel);
 
@@ -483,39 +482,89 @@ void FMSynthAudioProcessorEditor::resized()
 
     //== FX ==================================================================
     {
-        const auto rows = smoove::ui::splitVertical<3> (fxCard.getContentBounds(), 4);
+        auto inner = fxCard.getContentBounds();
 
-        {   // chorus
-            auto r = rows[0];
-            const int knobW = r.getWidth() / 3;
+        // Three stacked rows in a short card leave ~17 px rotaries, so below
+        // ~150 px use two columns: chorus + master left, delay full height right.
+        if (inner.getHeight() < 150)
+        {
+            const int leftW = juce::jlimit (96, juce::jmax (96, inner.getWidth() - 100),
+                                            juce::roundToInt (inner.getWidth() * 0.4f));
 
-            for (int i = 0; i < 3; ++i)
-                chorusKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            auto left = inner.removeFromLeft (leftW);
+            inner.removeFromLeft (4);
+
+            auto leftRows = smoove::ui::splitVertical<2> (left, 4);
+
+            {   // chorus
+                auto r = leftRows[0];
+                const int knobW = r.getWidth() / 3;
+
+                for (int i = 0; i < 3; ++i)
+                    chorusKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            }
+
+            {   // master
+                auto r = leftRows[1];
+
+                auto toggleArea = r.removeFromRight (juce::jmax (38, juce::roundToInt (r.getWidth() * 0.3f)));
+                masterToggles[0]->setBounds (toggleArea.reduced (0, 2));
+
+                r.removeFromRight (4);
+                masterKnobs[0]->setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (1, 0));
+                masterKnobs[1]->setBounds (r.reduced (1, 0));
+            }
+
+            {   // delay: switches left, four knobs across the tall column
+                auto r = inner;
+
+                auto switches = r.removeFromLeft (juce::jmax (54, juce::roundToInt (r.getWidth() * 0.3f)));
+                delayToggles[0]->setBounds (switches.removeFromTop (switches.getHeight() / 2).reduced (0, 1));
+                delayChoices[0]->setBounds (switches.reduced (0, 1));
+
+                r.removeFromLeft (4);
+                const int knobW = r.getWidth() / 4;
+
+                for (int i = 0; i < 4; ++i)
+                    delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            }
         }
+        else
+        {
+            const auto rows = smoove::ui::splitVertical<3> (inner, 4);
 
-        {   // delay
-            auto r = rows[1];
+            {   // chorus
+                auto r = rows[0];
+                const int knobW = r.getWidth() / 3;
 
-            auto switches = r.removeFromLeft (juce::jmax (62, juce::roundToInt (r.getWidth() * 0.28f)));
-            delayToggles[0]->setBounds (switches.removeFromTop (switches.getHeight() / 2).reduced (0, 1));
-            delayChoices[0]->setBounds (switches.reduced (0, 1));
+                for (int i = 0; i < 3; ++i)
+                    chorusKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            }
 
-            r.removeFromLeft (4);
-            const int knobW = r.getWidth() / 4;
+            {   // delay
+                auto r = rows[1];
 
-            for (int i = 0; i < 4; ++i)
-                delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
-        }
+                auto switches = r.removeFromLeft (juce::jmax (62, juce::roundToInt (r.getWidth() * 0.28f)));
+                delayToggles[0]->setBounds (switches.removeFromTop (switches.getHeight() / 2).reduced (0, 1));
+                delayChoices[0]->setBounds (switches.reduced (0, 1));
 
-        {   // master
-            auto r = rows[2];
+                r.removeFromLeft (4);
+                const int knobW = r.getWidth() / 4;
 
-            auto toggleArea = r.removeFromRight (juce::jmax (56, juce::roundToInt (r.getWidth() * 0.3f)));
-            masterToggles[0]->setBounds (toggleArea.reduced (0, 2));
+                for (int i = 0; i < 4; ++i)
+                    delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            }
 
-            r.removeFromRight (4);
-            masterKnobs[0]->setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (1, 0));
-            masterKnobs[1]->setBounds (r.reduced (1, 0));
+            {   // master
+                auto r = rows[2];
+
+                auto toggleArea = r.removeFromRight (juce::jmax (56, juce::roundToInt (r.getWidth() * 0.3f)));
+                masterToggles[0]->setBounds (toggleArea.reduced (0, 2));
+
+                r.removeFromRight (4);
+                masterKnobs[0]->setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (1, 0));
+                masterKnobs[1]->setBounds (r.reduced (1, 0));
+            }
         }
     }
 

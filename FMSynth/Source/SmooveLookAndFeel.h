@@ -24,6 +24,20 @@ struct Palette
 class SmooveLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
+    /** One caption rule for every parameter control and read-out. */
+    static int captionLabelHeight (int areaHeight, bool compact = false)
+    {
+        return juce::jlimit (compact ? 7 : 8, 13,
+                             juce::roundToInt ((float) areaHeight * (compact ? 0.28f : 0.2f)));
+    }
+
+    static juce::Font captionFont (int labelHeight, bool compact = false)
+    {
+        const float size = compact ? 10.0f
+                                  : juce::jlimit (7.0f, 9.5f, (float) labelHeight * 0.82f);
+        return juce::Font (juce::FontOptions (size, juce::Font::bold));
+    }
+
     SmooveLookAndFeel()
     {
         setColour(juce::ResizableWindow::backgroundColourId, Palette::bgDeep);
