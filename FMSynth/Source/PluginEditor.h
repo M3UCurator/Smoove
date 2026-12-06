@@ -2,6 +2,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_data_structures/juce_data_structures.h>
+
+#include <memory>
 
 #include "PluginProcessor.h"
 #include "SmooveLayout.h"
@@ -9,7 +12,8 @@
 
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                    private juce::ListBoxModel
+                                    private juce::ListBoxModel,
+                                    private juce::Timer
 {
 public:
     explicit FMSynthAudioProcessorEditor (FMSynthAudioProcessor&);
@@ -449,6 +453,9 @@ private:
     void showSavePresetDialog();
     void showDeletePresetDialog();
 
+    void rememberEditorSize();
+    void timerCallback() override;
+
     FMSynthAudioProcessor& processor;
     smoove::ui::SmooveLookAndFeel lnf;
 
@@ -503,6 +510,11 @@ private:
     juce::Rectangle<int> headerArea, titleArea;
 
     bool updatingPresetBox = false;
+
+    // Remembers the window size the user last chose, across sessions.
+    std::unique_ptr<juce::PropertiesFile> sizeStore;
+    int lastStoredWidth  = -1;
+    int lastStoredHeight = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FMSynthAudioProcessorEditor)
 };

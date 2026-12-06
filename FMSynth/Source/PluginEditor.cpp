@@ -6,6 +6,17 @@ namespace
 {
     constexpr int designW = 1240;
     constexpr int designH = 830;
+
+    juce::PropertiesFile::Options sizeStoreOptions()
+    {
+        juce::PropertiesFile::Options options;
+        options.applicationName = "Smoove";
+        options.folderName      = "Smoove";
+        options.filenameSuffix   = "settings";
+        options.osxLibrarySubFolder = "Application Support";
+        options.storageFormat    = juce::PropertiesFile::storeAsXML;
+        return options;
+    }
 }
 
 //==============================================================================
@@ -192,12 +203,87 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     // Dense cards need room for both captions and value boxes.
     setResizeLimits (900, 620, designW * 2, designH * 2);
 
-    setSize (designW, designH);
+    sizeStore = std::make_unique<juce::PropertiesFile> (sizeStoreOptions());
+
+    const int savedW = sizeStore->getIntValue ("editorWidth", designW);
+    const int savedH = sizeStore->getIntValue ("editorHeight", designH);
+
+    // A size saved on a large desktop must not open off-screen on a laptop.
+    auto& desktop = juce::Desktop::getInstance();
+    auto* display = desktop.getDisplays().getDisplayForPoint (
+                        desktop.getMainMouseSource().getScreenPosition().roundToInt());
+
+    if (display == nullptr)
+        display = desktop.getDisplays().getPrimaryDisplay();
+
+    int maxW = designW * 2;
+    int maxH = designH * 2;
+
+    if (display != nullptr)
+    {
+        maxW = juce::jmin (maxW, juce::jmax (900, display->userArea.getWidth()));
+        maxH = juce::jmin (maxH, juce::jmax (620, display->userArea.getHeight()));
+    }
+
+    const int startW = juce::jlimit (900, maxW, savedW);
+    const int startH = juce::jlimit (620, maxH, savedH);
+
+    // Opening at the clamped size must not overwrite the larger preference.
+    lastStoredWidth  = startW;
+    lastStoredHeight = startH;
+
+    setSize (startW, startH);
 }
 
 FMSynthAudioProcessorEditor::~FMSynthAudioProcessorEditor()
 {
+    stopTimer();
+
+    if (sizeStore != nullptr)
+    {
+        const int storedW = sizeStore->getIntValue ("editorWidth", -1);
+        const int storedH = sizeStore->getIntValue ("editorHeight", -1);
+
+        if (getWidth() > 0 && getHeight() > 0
+             && (getWidth() != storedW || getHeight() != storedH))
+        {
+            sizeStore->setValue ("editorWidth", getWidth());
+            sizeStore->setValue ("editorHeight", getHeight());
+        }
+
+        sizeStore->saveIfNeeded();
+    }
+
     setLookAndFeel (nullptr);
+}
+
+void FMSynthAudioProcessorEditor::rememberEditorSize()
+{
+    if (sizeStore == nullptr)
+        return;
+
+    const int w = getWidth();
+    const int h = getHeight();
+
+    if (w <= 0 || h <= 0 || (w == lastStoredWidth && h == lastStoredHeight))
+        return;
+
+    lastStoredWidth  = w;
+    lastStoredHeight = h;
+
+    sizeStore->setValue ("editorWidth", w);
+    sizeStore->setValue ("editorHeight", h);
+
+    // A drag resizes continuously; write once the size settles.
+    startTimer (400);
+}
+
+void FMSynthAudioProcessorEditor::timerCallback()
+{
+    stopTimer();
+
+    if (sizeStore != nullptr)
+        sizeStore->saveIfNeeded();
 }
 
 //==============================================================================
@@ -609,4 +695,6 @@ void FMSynthAudioProcessorEditor::resized()
     //== Keyboard ============================================================
     keyboard.setBounds (wb.keyboardBar);
     keyboard.setKeyWidth (juce::jmax (10.0f, (float) keyboard.getWidth() / 42.0f));
+
+    rememberEditorSize();
 }
