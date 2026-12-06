@@ -169,10 +169,14 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     delayFeedbackSmoothed.reset (sampleRate, 0.02);
     delayTimeSmoothed.reset (sampleRate, 0.05);
 
-    masterGainSmoothed.setCurrentAndTargetValue (1.0f);
-    masterDriveSmoothed.setCurrentAndTargetValue (0.0f);
-    delayMixSmoothed.setCurrentAndTargetValue (0.0f);
-    delayFeedbackSmoothed.setCurrentAndTargetValue (0.35f);
+    // Start every smoother at the value the host will hear on the first block.
+    const auto paramValue = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+
+    masterGainSmoothed.setCurrentAndTargetValue (
+        juce::Decibels::decibelsToGain (paramValue ("master_gain")));
+    masterDriveSmoothed.setCurrentAndTargetValue (paramValue ("master_drive"));
+    delayMixSmoothed.setCurrentAndTargetValue (paramValue ("delay_mix"));
+    delayFeedbackSmoothed.setCurrentAndTargetValue (paramValue ("delay_feedback"));
     delayTimeSmoothed.setCurrentAndTargetValue ((float) (sampleRate * 0.35));
 
     dampedL = dampedR = 0.0f;
@@ -287,7 +291,8 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     const double sr = getSampleRate() > 0.0 ? getSampleRate() : 44100.0;
 
-    delayTimeSmoothed.setTargetValue (juce::jlimit (1.0f, 2.0f, delaySeconds) * (float) sr);
+    delayTimeSmoothed.setTargetValue (
+        juce::jlimit (1.0f, (float) sr * 2.4f, delaySeconds * (float) sr));
     delayMixSmoothed.setTargetValue (delayMix);
     delayFeedbackSmoothed.setTargetValue (feedback);
 
@@ -358,6 +363,9 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 sample = juce::jlimit (-1.0f, 1.0f, sample);
 
             sample *= gain;
+
+            if (! std::isfinite (sample))
+                sample = 0.0f;
 
             if (ch == 0)
             {

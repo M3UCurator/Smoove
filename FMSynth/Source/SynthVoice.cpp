@@ -136,6 +136,13 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     glideActive = false;
 
     updateEnvelopeParameters();
+
+    // Snap the cutoff to the current value so the first block does not start
+    // the low-pass at 0 Hz (which would mute the new voice).
+    if (params.filterCutoff != nullptr)
+        cutoffSmoothed.setCurrentAndTargetValue (
+            juce::jlimit (minCutoffHz, 20000.0f, params.filterCutoff->load()));
+
     ampEnv.reset();
     modEnv.reset();
     ampEnv.noteOn();
@@ -323,8 +330,6 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
     cutoffSmoothed.setTargetValue (cutoffBase);
 
-    const float baseCutoff = cutoffSmoothed.getCurrentValue();
-
     //== sample loop ==========================================================
     for (int i = 0; i < numSamples; ++i)
     {
@@ -380,6 +385,8 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         sumL *= unisonGain;
         sumR *= unisonGain;
 
+        const float baseCutoff = cutoffSmoothed.getNextValue();
+
         if ((i & 7) == 0)
         {
             const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
@@ -398,6 +405,10 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             filteredL = filterStage2.processSample (0, filteredL);
             filteredR = filterStage2.processSample (1, filteredR);
         }
+
+        // A NaN or Inf anywhere in the chain would silence the whole voice.
+        if (! std::isfinite (filteredL)) filteredL = 0.0f;
+        if (! std::isfinite (filteredR)) filteredR = 0.0f;
 
         const float gain = ampValue * velocityGain;
         left[i] += filteredL * gain;
