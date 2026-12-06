@@ -46,8 +46,12 @@ private:
             const int labelH = juce::jlimit (8, 13,
                 juce::roundToInt ((float) r.getHeight() * (isCompact ? 0.28f : 0.2f)));
 
-            name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
-                                                         juce::Font::bold)));
+            if (isCompact)
+                name.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+            else
+                name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
+                                                             juce::Font::bold)));
+
             name.setBounds (r.removeFromTop (labelH));
             slider.setBounds (r);
         }
@@ -62,7 +66,7 @@ private:
     {
         ParamChoice (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
                      const juce::String& displayName, bool compact = false)
-            : attachment (state, paramId, box)
+            : attachment (state, paramId, box), isCompact (compact)
         {
             if (auto* p = state.getParameter (paramId))
                 box.addItemList (p->getAllValueStrings(), 1);
@@ -89,8 +93,12 @@ private:
                 const int labelH = juce::jlimit (8, 13,
                     juce::roundToInt ((float) r.getHeight() * 0.3f));
 
-                name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
-                                                             juce::Font::bold)));
+                if (isCompact)
+                    name.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+                else
+                    name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
+                                                                 juce::Font::bold)));
+
                 name.setBounds (r.removeFromTop (labelH));
             }
 
@@ -100,6 +108,7 @@ private:
         juce::Label name;
         juce::ComboBox box;
         juce::AudioProcessorValueTreeState::ComboBoxAttachment attachment;
+        bool isCompact = false;
     };
 
     struct ParamToggle : public juce::Component
