@@ -211,8 +211,17 @@ jobs:
 
       - name: Publish Smoove.vst3
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-          name: Smoove ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '1.0.0' }} (Windows x64 VST3)
-          files: Smoove-windows-x64-vst3.zip
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { 'v1.0.0' }
+          $asset = Join-Path $env:GITHUB_WORKSPACE 'Smoove-windows-x64-vst3.zip'
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --title "Smoove $tag (Windows x64 VST3)" --notes 'Smoove Windows x64 VST3 bundle built by the Windows workflow.'
+          }
+          "Published $asset as $tag"
