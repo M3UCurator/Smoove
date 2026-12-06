@@ -24,6 +24,9 @@ struct Palette
 class SmooveLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
+    /** Every dropdown matches the preset row, so cards keep their vertical space. */
+    static constexpr int compactChoiceHeight = 24;
+
     /** One caption rule for every parameter control and read-out. */
     static int captionLabelHeight (int areaHeight, bool compact = false)
     {

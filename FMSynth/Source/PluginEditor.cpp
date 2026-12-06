@@ -447,7 +447,10 @@ void FMSynthAudioProcessorEditor::resized()
         top.removeFromLeft (6);
 
         const int presetW = juce::jlimit (110, 220, juce::roundToInt (top.getWidth() * 0.18f));
-        presetBox.setBounds (top.removeFromLeft (presetW));
+        auto presetSlot = top.removeFromLeft (presetW);
+        presetBox.setBounds (presetSlot.withSizeKeepingCentre (
+            presetW, juce::jmin (presetSlot.getHeight(),
+                                 smoove::ui::SmooveLookAndFeel::compactChoiceHeight)));
         top.removeFromLeft (4);
         prevPreset.setBounds (top.removeFromLeft (24));
         top.removeFromLeft (2);

@@ -41,6 +41,7 @@ target_sources(FMSynth
         Source/SynthVoice.h
         Source/PresetManager.cpp
         Source/PresetManager.h
+        Source/SmooveFormat.h
         Source/SmooveLayout.h
         Source/SmooveLookAndFeel.h
         Source/PluginEditor.cpp

@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "PluginProcessor.h"
+#include "SmooveFormat.h"
 #include "SmooveLayout.h"
 #include "SmooveLookAndFeel.h"
 
@@ -32,6 +33,21 @@ private:
                    const juce::String& displayName, bool compact = false)
             : attachment (state, paramId, slider), isCompact (compact)
         {
+            // One shared formatter keeps every read-out short and consistent.
+            const auto kind = smoove::ui::ValueFormat::kindForParameter (paramId);
+
+            slider.textFromValueFunction = [kind] (double v)
+            {
+                return smoove::ui::ValueFormat::text (kind, v);
+            };
+
+            slider.valueFromTextFunction = [kind] (const juce::String& t)
+            {
+                return smoove::ui::ValueFormat::value (kind, t);
+            };
+
+            slider.updateText();
+
             slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             slider.setTextBoxStyle (compact ? juce::Slider::NoTextBox
                                             : juce::Slider::TextBoxBelow,
@@ -93,16 +109,24 @@ private:
         {
             auto r = getLocalBounds();
 
-            if (name.getText().isNotEmpty())
+            const int choiceH = juce::jmin (r.getHeight(),
+                                            smoove::ui::SmooveLookAndFeel::compactChoiceHeight);
+
+            const bool hasName = name.getText().isNotEmpty();
+            const int labelH = hasName
+                                 ? smoove::ui::SmooveLookAndFeel::captionLabelHeight (r.getHeight(), isCompact)
+                                 : 0;
+
+            // Keep the caption and the compact dropdown centred as one group.
+            auto cell = r.withSizeKeepingCentre (r.getWidth(), juce::jmin (r.getHeight(), labelH + choiceH));
+
+            if (hasName)
             {
-                const int labelH = smoove::ui::SmooveLookAndFeel::captionLabelHeight (r.getHeight(), isCompact);
-
                 name.setFont (smoove::ui::SmooveLookAndFeel::captionFont (labelH, isCompact));
-
-                name.setBounds (r.removeFromTop (labelH));
+                name.setBounds (cell.removeFromTop (juce::jmin (cell.getHeight(), labelH)));
             }
 
-            box.setBounds (r);
+            box.setBounds (cell.removeFromTop (juce::jmin (cell.getHeight(), choiceH)));
         }
 
         juce::Label name;
