@@ -42,6 +42,9 @@ target_sources(FMSynth
         Source/PresetManager.cpp
         Source/PresetManager.h
         Source/SynthLookAndFeel.h
+        Source/SmooveLayout.h
+        Source/SmooveLookAndFeel.h
+        Source/SmooveEditorWiring.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
 )
