@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <cmath>
+
 namespace
 {
     constexpr int designW = 1240;
@@ -14,113 +16,121 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 {
     setLookAndFeel (&lnf);
 
-    auto addKnob = [this] (const juce::String& paramId, const juce::String& text,
-                           juce::OwnedArray<ParamKnob>& target)
+    for (auto* card : { &browseCard, &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
+                         &ampEnvCard, &filterCard, &fxCard })
+        addAndMakeVisible (*card);
+
+    auto addKnob = [this] (const juce::String& id, const juce::String& text,
+                           juce::OwnedArray<ParamKnob>& target, ModuleCard& card, bool compact = false)
     {
-        auto* knob = new ParamKnob (processor.apvts, paramId, text);
+        auto* knob = new ParamKnob (processor.apvts, id, text, compact);
         target.add (knob);
-        addAndMakeVisible (knob);
+        card.addAndMakeVisible (knob);
     };
 
-    auto addChoice = [this] (const juce::String& paramId, const juce::String& text,
-                             juce::OwnedArray<ParamChoice>& target)
+    auto addChoice = [this] (const juce::String& id, const juce::String& text,
+                             juce::OwnedArray<ParamChoice>& target, ModuleCard& card, bool compact = false)
     {
-        auto* choice = new ParamChoice (processor.apvts, paramId, text);
+        auto* choice = new ParamChoice (processor.apvts, id, text, compact);
         target.add (choice);
-        addAndMakeVisible (choice);
+        card.addAndMakeVisible (choice);
     };
 
-    auto addToggle = [this] (const juce::String& paramId, const juce::String& text,
-                             juce::OwnedArray<ParamToggle>& target)
+    auto addToggle = [this] (const juce::String& id, const juce::String& text,
+                             juce::OwnedArray<ParamToggle>& target, ModuleCard& card)
     {
-        auto* toggle = new ParamToggle (processor.apvts, paramId, text);
+        auto* toggle = new ParamToggle (processor.apvts, id, text);
         target.add (toggle);
-        addAndMakeVisible (toggle);
+        card.addAndMakeVisible (toggle);
     };
-
-    //== Groups ==============================================================
-    const juce::StringArray oscTitles { "OSC 1", "OSC 2", "OSC 3" };
-
-    for (int i = 0; i < 3; ++i)
-    {
-        oscGroup[i].setText (oscTitles[i]);
-        addAndMakeVisible (oscGroup[i]);
-    }
-
-    fmGroup.setText ("FM MATRIX");
-    filterGroup.setText ("FILTER");
-    lfoGroup.setText ("LFO");
-    ampGroup.setText ("AMP ENVELOPE");
-    modGroup.setText ("MOD ENVELOPE");
-    chorusGroup.setText ("CHORUS");
-    delayGroup.setText ("DELAY");
-    masterGroup.setText ("MASTER");
-
-    for (auto* group : { &fmGroup, &filterGroup, &lfoGroup, &ampGroup, &modGroup,
-                         &chorusGroup, &delayGroup, &masterGroup })
-        addAndMakeVisible (*group);
 
     //== Oscillators =========================================================
     for (int i = 0; i < 3; ++i)
     {
         const auto suffix = juce::String (i + 1);
 
-        addChoice ("osc" + suffix + "_wave", "WAVE", oscWave);
-        addKnob   ("osc" + suffix + "_ratio", "RATIO", oscRatio);
-        addKnob   ("osc" + suffix + "_fine", "FINE", oscFine);
-        addKnob   ("osc" + suffix + "_level", "LEVEL", oscLevel);
+        addChoice ("osc" + suffix + "_wave", "WAVE", oscWave, oscCard, true);
+        addKnob   ("osc" + suffix + "_ratio", "RATIO", oscRatio, oscCard);
+        addKnob   ("osc" + suffix + "_fine", "FINE", oscFine, oscCard);
+        addKnob   ("osc" + suffix + "_level", "LEVEL", oscLevel, oscCard);
     }
 
-    addKnob ("fm_2to1", "2 > 1", fmKnobs);
-    addKnob ("fm_3to2", "3 > 2", fmKnobs);
-    addKnob ("fm_3to1", "3 > 1", fmKnobs);
-    addKnob ("fm_env_depth", "MOD ENV", fmKnobs);
+    //== FM matrix ============================================================
+    addKnob ("fm_2to1", "2 > 1", fmKnobs, fmCard);
+    addKnob ("fm_3to2", "3 > 2", fmKnobs, fmCard);
+    addKnob ("fm_3to1", "3 > 1", fmKnobs, fmCard);
+    addKnob ("fm_env_depth", "MOD ENV", fmKnobs, fmCard);
 
     //== Filter ==============================================================
-    addChoice ("filter_type", "TYPE", filterType);
-    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs);
-    addKnob   ("filter_res", "RES", filterKnobs);
-    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs);
+    addChoice ("filter_type", "TYPE", filterType, filterCard, true);
+    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard);
+    addKnob   ("filter_res", "RES", filterKnobs, filterCard);
+    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard);
 
     //== LFO =================================================================
-    addChoice ("lfo_wave", "WAVE", lfoChoices);
-    addChoice ("lfo_div", "DIV", lfoChoices);
-    addToggle ("lfo_sync", "SYNC", lfoToggles);
-    addToggle ("lfo_retrig", "RETRIG", lfoToggles);
-    addKnob   ("lfo_rate", "RATE", lfoKnobs);
-    addKnob   ("lfo_filter_amt", "> CUTOFF", lfoKnobs);
-    addKnob   ("lfo_pitch_amt", "> PITCH", lfoKnobs);
-    addKnob   ("lfo_fm_amt", "> FM", lfoKnobs);
+    addChoice ("lfo_wave", "WAVE", lfoChoices, lfoCard, true);
+    addChoice ("lfo_div", "DIV", lfoChoices, lfoCard, true);
+    addToggle ("lfo_sync", "SYNC", lfoToggles, lfoCard);
+    addToggle ("lfo_retrig", "RETRIG", lfoToggles, lfoCard);
+    addKnob   ("lfo_rate", "RATE", lfoKnobs, lfoCard);
+    addKnob   ("lfo_filter_amt", "> CUTOFF", lfoKnobs, lfoCard);
+    addKnob   ("lfo_pitch_amt", "> PITCH", lfoKnobs, lfoCard);
+    addKnob   ("lfo_fm_amt", "> FM", lfoKnobs, lfoCard);
 
     //== Envelopes ===========================================================
-    addKnob ("amp_attack", "ATTACK", ampKnobs);
-    addKnob ("amp_decay", "DECAY", ampKnobs);
-    addKnob ("amp_sustain", "SUSTAIN", ampKnobs);
-    addKnob ("amp_release", "RELEASE", ampKnobs);
+    addKnob ("amp_attack", "ATTACK", ampKnobs, ampEnvCard);
+    addKnob ("amp_decay", "DECAY", ampKnobs, ampEnvCard);
+    addKnob ("amp_sustain", "SUSTAIN", ampKnobs, ampEnvCard);
+    addKnob ("amp_release", "RELEASE", ampKnobs, ampEnvCard);
 
-    addKnob ("mod_attack", "ATTACK", modKnobs);
-    addKnob ("mod_decay", "DECAY", modKnobs);
-    addKnob ("mod_sustain", "SUSTAIN", modKnobs);
-    addKnob ("mod_release", "RELEASE", modKnobs);
+    addKnob ("mod_attack", "ATTACK", modKnobs, modEnvCard);
+    addKnob ("mod_decay", "DECAY", modKnobs, modEnvCard);
+    addKnob ("mod_sustain", "SUSTAIN", modKnobs, modEnvCard);
+    addKnob ("mod_release", "RELEASE", modKnobs, modEnvCard);
 
     //== FX ==================================================================
-    addKnob ("chorus_rate", "RATE", chorusKnobs);
-    addKnob ("chorus_depth", "DEPTH", chorusKnobs);
-    addKnob ("chorus_mix", "MIX", chorusKnobs);
+    addKnob   ("chorus_rate", "RATE", chorusKnobs, fxCard);
+    addKnob   ("chorus_depth", "DEPTH", chorusKnobs, fxCard);
+    addKnob   ("chorus_mix", "MIX", chorusKnobs, fxCard);
 
-    addToggle ("delay_sync", "SYNC", delayToggles);
-    addChoice ("delay_div", "DIV", delayChoices);
-    addKnob   ("delay_time", "TIME", delayKnobs);
-    addKnob   ("delay_feedback", "FEEDBACK", delayKnobs);
-    addKnob   ("delay_damping", "DAMPING", delayKnobs);
-    addKnob   ("delay_mix", "MIX", delayKnobs);
+    addToggle ("delay_sync", "SYNC", delayToggles, fxCard);
+    addChoice ("delay_div", "DIV", delayChoices, fxCard, true);
+    addKnob   ("delay_time", "TIME", delayKnobs, fxCard);
+    addKnob   ("delay_feedback", "FEEDBACK", delayKnobs, fxCard);
+    addKnob   ("delay_damping", "DAMPING", delayKnobs, fxCard);
+    addKnob   ("delay_mix", "MIX", delayKnobs, fxCard);
 
-    //== Master ==============================================================
-    addKnob   ("master_drive", "DRIVE", masterKnobs);
-    addKnob   ("master_gain", "GAIN", masterKnobs);
-    addToggle ("master_clip", "CLIP", masterToggles);
+    addKnob   ("master_drive", "DRIVE", masterKnobs, fxCard);
+    addKnob   ("master_gain", "GAIN", masterKnobs, fxCard);
+    addToggle ("master_clip", "CLIP", masterToggles, fxCard);
 
-    //== Preset bar ==========================================================
+    //== Performance macros ==================================================
+    {
+        auto addMacro = [this] (const juce::String& id, const juce::String& text)
+        {
+            auto* knob = new ParamKnob (processor.apvts, id, text, true);
+            macroKnobs.add (knob);
+            addAndMakeVisible (knob);
+        };
+
+        auto* choice = new ParamChoice (processor.apvts, "unison_voices", "UNISON", true);
+        unisonChoice.add (choice);
+        addAndMakeVisible (choice);
+
+        addMacro ("unison_detune", "DETUNE");
+        addMacro ("unison_spread", "SPREAD");
+        addMacro ("glide_time", "GLIDE");
+        addMacro ("vel_sens", "VELOCITY");
+    }
+
+    //== Graph cards =========================================================
+    ampEnvCard.addAndMakeVisible (ampGraph);
+    modEnvCard.addAndMakeVisible (modGraph);
+    filterCard.addAndMakeVisible (filterGraph);
+    lfoCard.addAndMakeVisible (lfoGraph);
+    utilCard.addAndMakeVisible (routingGraph);
+
+    //== Presets =============================================================
     presetBox.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (presetBox);
 
@@ -137,6 +147,12 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     nextPreset.onClick = [this] { processor.presetManager.nextPreset(); refreshPresetBox(); };
     savePreset.onClick = [this] { showSavePresetDialog(); };
     deletePreset.onClick = [this] { showDeletePresetDialog(); };
+
+    presetList.setRowHeight (22);
+    presetList.setOutlineThickness (1);
+    presetList.setColour (juce::ListBox::backgroundColourId, smoove::ui::Palette::panelBg);
+    presetList.setColour (juce::ListBox::outlineColourId, smoove::ui::Palette::borderSubtle);
+    browseCard.addAndMakeVisible (presetList);
 
     refreshPresetBox();
 
@@ -158,7 +174,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     {
         label->setJustificationType (juce::Justification::centred);
         label->setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-        label->setColour (juce::Label::textColourId, juce::Colour (0xff7f8ba3));
+        label->setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
         label->setInterceptsMouseClicks (false, false);
         addAndMakeVisible (*label);
     }
@@ -172,8 +188,6 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     keyboard.setScrollButtonsVisible (false);
     addAndMakeVisible (keyboard);
 
-    // Free resizing in both axes: the layout adapts per axis instead of being
-    // locked to the design aspect ratio.
     setResizable (true, true);
     setResizeLimits (designW / 2, designH / 2, designW * 2, designH * 2);
 
@@ -183,6 +197,40 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 FMSynthAudioProcessorEditor::~FMSynthAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
+}
+
+//==============================================================================
+int FMSynthAudioProcessorEditor::getNumRows()
+{
+    return processor.presetManager.getNumPresets();
+}
+
+void FMSynthAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
+                                                     int width, int height, bool selected)
+{
+    if (row < 0 || row >= getNumRows())
+        return;
+
+    if (selected)
+        g.fillAll (smoove::ui::Palette::accentDim);
+    else
+        g.fillAll (row % 2 == 0 ? smoove::ui::Palette::panelBg
+                               : smoove::ui::Palette::bgDeep);
+
+    g.setColour (selected ? smoove::ui::Palette::accentTeal
+                          : smoove::ui::Palette::textPrimary);
+    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+    g.drawText (processor.presetManager.getPresetName (row), 10, 0, width - 16, height,
+                juce::Justification::centredLeft, true);
+}
+
+void FMSynthAudioProcessorEditor::listBoxItemClicked (int row, const juce::MouseEvent&)
+{
+    if (row < 0 || row >= getNumRows())
+        return;
+
+    processor.presetManager.loadPreset (row);
+    refreshPresetBox();
 }
 
 //==============================================================================
@@ -196,6 +244,9 @@ void FMSynthAudioProcessorEditor::refreshPresetBox()
                              juce::dontSendNotification);
 
     updatingPresetBox = false;
+
+    presetList.updateContent();
+    presetList.selectRow (processor.presetManager.getCurrentPresetIndex());
 }
 
 void FMSynthAudioProcessorEditor::showSavePresetDialog()
@@ -245,39 +296,39 @@ void FMSynthAudioProcessorEditor::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
 
-    juce::ColourGradient background (SynthLookAndFeel::panelTop(), 0.0f, 0.0f,
-                                      SynthLookAndFeel::bg(), 0.0f, bounds.getBottom(), false);
+    juce::ColourGradient background (smoove::ui::Palette::panelBg, 0.0f, 0.0f,
+                                      smoove::ui::Palette::bgDeep, 0.0f, bounds.getBottom(), false);
     g.setGradientFill (background);
-    g.fillRoundedRectangle (bounds, 10.0f);
+    g.fillRoundedRectangle (bounds, 8.0f);
 
     if (! headerArea.isEmpty())
     {
-        g.setColour (juce::Colour (0xff0b0e14));
-        g.fillRoundedRectangle (headerArea.toFloat(), 8.0f);
-        g.setColour (SynthLookAndFeel::outline());
-        g.drawRoundedRectangle (headerArea.toFloat().reduced (0.5f), 8.0f, 1.0f);
+        g.setColour (smoove::ui::Palette::headerBg);
+        g.fillRoundedRectangle (headerArea.toFloat(), 6.0f);
+        g.setColour (smoove::ui::Palette::borderSubtle);
+        g.drawRoundedRectangle (headerArea.toFloat().reduced (0.5f), 6.0f, 1.0f);
 
         // Header type follows the header height so free window resizing stays legible.
         const float headerH   = (float) headerArea.getHeight();
-        const float titleSize = juce::jlimit (12.0f, 26.0f, headerH * 0.30f);
-        const float barWidth  = juce::jlimit (2.5f, 5.0f, headerH * 0.055f);
-        const float textInset = barWidth + juce::jmax (5.0f, barWidth * 1.8f);
+        const float titleSize = juce::jlimit (11.0f, 22.0f, headerH * 0.42f);
+        const float barWidth  = juce::jlimit (2.5f, 4.0f, headerH * 0.08f);
+        const float textInset = barWidth + 7.0f;
 
         const auto titleRect = titleArea.withTrimmedLeft (juce::roundToInt (textInset));
 
-        g.setColour (SynthLookAndFeel::accent());
-        g.fillRoundedRectangle ((float) titleArea.getX(), (float) titleArea.getY() + 2.0f,
-                                barWidth, (float) titleArea.getHeight() - 4.0f, barWidth * 0.5f);
+        g.setColour (smoove::ui::Palette::accentTeal);
+        g.fillRoundedRectangle ((float) titleArea.getX() + 6.0f, (float) titleArea.getY() + 4.0f,
+                                barWidth, (float) titleArea.getHeight() - 8.0f, barWidth * 0.5f);
 
-        g.setColour (SynthLookAndFeel::text());
+        g.setColour (smoove::ui::Palette::textPrimary);
         g.setFont (juce::Font (juce::FontOptions (titleSize, juce::Font::bold)));
         g.drawText ("SMOOVE", titleRect, juce::Justification::centredLeft, false);
 
-        g.setColour (SynthLookAndFeel::dimText());
-        g.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.5f, 11.5f, titleSize * 0.47f),
+        g.setColour (smoove::ui::Palette::textMuted);
+        g.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 10.5f, titleSize * 0.44f),
                                                     juce::Font::bold)));
         g.drawText ("FM / SUBTRACTIVE  •  3 OSC  •  16 VOICES  •  VST3",
-                    titleRect.translated (0, juce::roundToInt (titleSize * 0.95f)),
+                    titleRect.translated (0, juce::roundToInt (titleSize * 0.85f)),
                     juce::Justification::centredLeft, false);
     }
 }
@@ -285,78 +336,74 @@ void FMSynthAudioProcessorEditor::paint (juce::Graphics& g)
 //==============================================================================
 void FMSynthAudioProcessorEditor::resized()
 {
-    // Fluid layout: horizontal and vertical scales are independent, so the design
-    // fills the window in both axes instead of being letterboxed or clipped.
-    const float sx = (float) getWidth()  / (float) designW;
-    const float sy = (float) getHeight() / (float) designH;
+    const auto wb = smoove::ui::WorkstationBounds::compute (getLocalBounds());
+    const auto cz = smoove::ui::CenterZones::compute (wb);
 
-    // Group titles are painted by the look-and-feel, so keep their type and
-    // title strip in step with the window; the smaller axis keeps text intact.
-    lnf.setUiScale (juce::jmin (sx, sy));
+    oscCard.setBounds (cz.oscStackArea);
+    fmCard.setBounds (cz.fmMatrixArea);
+    lfoCard.setBounds (cz.lfoArea);
+    modEnvCard.setBounds (cz.modEnvArea);
+    utilCard.setBounds (cz.utilityArea);
 
-    auto px = [sx] (int v) { return juce::roundToInt ((float) v * sx); };
-    auto py = [sy] (int v) { return juce::roundToInt ((float) v * sy); };
+    browseCard.setBounds (wb.browserPanel);
 
-    auto area = [sx, sy] (int x, int y, int w, int h)
+    const auto rightCards = smoove::ui::splitVertical<3> (wb.rightColumn, 6);
+    ampEnvCard.setBounds (rightCards[0]);
+    filterCard.setBounds (rightCards[1]);
+    fxCard.setBounds (rightCards[2]);
+
+    //== Top bar =============================================================
+    headerArea = wb.topBar;
     {
-        const int x1 = juce::roundToInt ((float) x * sx);
-        const int y1 = juce::roundToInt ((float) y * sy);
-        const int x2 = juce::roundToInt ((float) (x + w) * sx);
-        const int y2 = juce::roundToInt ((float) (y + h) * sy);
+        auto top = wb.topBar;
 
-        return juce::Rectangle<int> (x1, y1, x2 - x1, y2 - y1);
-    };
+        titleArea = top.removeFromLeft (juce::jmax (170, juce::roundToInt (top.getWidth() * 0.16f)));
+        top.removeFromLeft (6);
 
-    auto content = [px, py] (juce::Rectangle<int> groupBounds)
-    {
-        return groupBounds.reduced (px (8), py (8)).withTrimmedTop (py (14));
-    };
+        const int presetW = juce::jlimit (110, 220, juce::roundToInt (top.getWidth() * 0.18f));
+        presetBox.setBounds (top.removeFromLeft (presetW));
+        top.removeFromLeft (4);
+        prevPreset.setBounds (top.removeFromLeft (24));
+        top.removeFromLeft (2);
+        nextPreset.setBounds (top.removeFromLeft (24));
+        top.removeFromLeft (2);
+        savePreset.setBounds (top.removeFromLeft (42));
+        top.removeFromLeft (2);
+        deletePreset.setBounds (top.removeFromLeft (38));
+        top.removeFromLeft (6);
 
-    //== Header ==============================================================
-    headerArea = area (8, 8, 1224, 64);
-    titleArea  = area (16, 12, 460, 32);
+        const int meterW = juce::jlimit (44, 70, juce::roundToInt (top.getWidth() * 0.1f));
+        peakMeter.setBounds (top.removeFromRight (meterW));
+        top.removeFromRight (6);
 
-    presetBox.setBounds      (area (16, 38, 250, 26));
-    prevPreset.setBounds     (area (272, 38, 30, 26));
-    nextPreset.setBounds     (area (306, 38, 30, 26));
-    savePreset.setBounds     (area (342, 38, 64, 26));
-    deletePreset.setBounds   (area (412, 38, 52, 26));
-    wavePreview.setBounds    (area (492, 14, 728, 46));
-
-    //== Groups ==============================================================
-    const juce::Rectangle<int> oscAreas[3] { area (8, 80, 240, 266),
-                                             area (252, 80, 240, 266),
-                                             area (496, 80, 240, 266) };
-
-    for (int i = 0; i < 3; ++i)
-        oscGroup[i].setBounds (oscAreas[i]);
-
-    fmGroup.setBounds      (area (740, 80, 244, 266));
-    filterGroup.setBounds  (area (988, 80, 244, 266));
-    lfoGroup.setBounds     (area (8, 354, 384, 212));
-    ampGroup.setBounds     (area (396, 354, 414, 212));
-    modGroup.setBounds     (area (814, 354, 418, 212));
-    chorusGroup.setBounds  (area (8, 574, 340, 130));
-    delayGroup.setBounds   (area (352, 574, 468, 130));
-    masterGroup.setBounds  (area (824, 574, 408, 130));
-
-    //== Oscillators =========================================================
-    for (int i = 0; i < 3; ++i)
-    {
-        auto inner = content (oscGroup[i].getBounds());
-
-        oscWave[i]->setBounds (inner.removeFromTop (py (34)));
-        inner.removeFromTop (py (8));
-
-        const int knobW = inner.getWidth() / 3;
-        oscRatio[i]->setBounds (inner.removeFromLeft (knobW).reduced (2, 0));
-        oscFine[i]->setBounds  (inner.removeFromLeft (knobW).reduced (2, 0));
-        oscLevel[i]->setBounds (inner.reduced (2, 0));
+        wavePreview.setBounds (top.reduced (0, 2));
     }
 
-    //== FM matrix (2 x 2) ===================================================
+    //== Browser =============================================================
+    presetList.setBounds (browseCard.getContentBounds());
+
+    //== Oscillators =========================================================
     {
-        auto inner = content (fmGroup.getBounds());
+        const auto rows = smoove::ui::splitVertical<3> (oscCard.getContentBounds(), 4);
+
+        for (int i = 0; i < 3; ++i)
+        {
+            auto r = rows[(size_t) i];
+
+            const int waveW = juce::jmax (78, juce::roundToInt (r.getWidth() * 0.26f));
+            oscWave[i]->setBounds (r.removeFromLeft (waveW).reduced (0, 2));
+            r.removeFromLeft (4);
+
+            const int knobW = r.getWidth() / 3;
+            oscRatio[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+            oscFine[i]->setBounds  (r.removeFromLeft (knobW).reduced (1, 0));
+            oscLevel[i]->setBounds (r.reduced (1, 0));
+        }
+    }
+
+    //== FM matrix ===========================================================
+    {
+        auto inner = fmCard.getContentBounds();
         const int halfW = inner.getWidth() / 2;
         const int halfH = inner.getHeight() / 2;
 
@@ -366,107 +413,132 @@ void FMSynthAudioProcessorEditor::resized()
         fmKnobs[3]->setBounds (inner.getX() + halfW, inner.getY() + halfH, halfW, halfH);
     }
 
-    //== Filter ==============================================================
-    {
-        auto inner = content (filterGroup.getBounds());
-
-        filterType[0]->setBounds (inner.removeFromTop (py (36)));
-        inner.removeFromTop (py (6));
-
-        const int knobW = inner.getWidth() / 3;
-        filterKnobs[0]->setBounds (inner.removeFromLeft (knobW).reduced (2, 0));
-        filterKnobs[1]->setBounds (inner.removeFromLeft (knobW).reduced (2, 0));
-        filterKnobs[2]->setBounds (inner.reduced (2, 0));
-    }
-
     //== LFO =================================================================
     {
-        auto inner = content (lfoGroup.getBounds());
+        auto inner = lfoCard.getContentBounds();
         const int half = inner.getWidth() / 2;
 
-        auto topRow = inner.removeFromTop (py (36));
-        lfoChoices[0]->setBounds (topRow.getX(), topRow.getY(), half - 4, topRow.getHeight());
-        lfoChoices[1]->setBounds (topRow.getX() + half + 4, topRow.getY(), half - 4, topRow.getHeight());
+        auto topRow = inner.removeFromTop (juce::jlimit (30, 40, inner.getHeight() / 6));
+        lfoChoices[0]->setBounds (topRow.getX(), topRow.getY(), half - 3, topRow.getHeight());
+        lfoChoices[1]->setBounds (topRow.getX() + half + 3, topRow.getY(), half - 3, topRow.getHeight());
 
-        inner.removeFromTop (py (4));
-        auto toggleRow = inner.removeFromTop (py (24));
-        lfoToggles[0]->setBounds (toggleRow.getX(), toggleRow.getY(), half - 4, toggleRow.getHeight());
-        lfoToggles[1]->setBounds (toggleRow.getX() + half + 4, toggleRow.getY(), half - 4, toggleRow.getHeight());
+        inner.removeFromTop (4);
+        auto toggleRow = inner.removeFromTop (juce::jlimit (24, 30, inner.getHeight() / 7));
+        lfoToggles[0]->setBounds (toggleRow.getX(), toggleRow.getY(), half - 3, toggleRow.getHeight());
+        lfoToggles[1]->setBounds (toggleRow.getX() + half + 3, toggleRow.getY(), half - 3, toggleRow.getHeight());
 
-        inner.removeFromTop (py (6));
-        const int knobW = inner.getWidth() / 4;
+        inner.removeFromTop (6);
+        auto knobRow = inner.removeFromTop (juce::jlimit (64, 120, juce::roundToInt (inner.getHeight() * 0.55f)));
+        const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
-            lfoKnobs[i]->setBounds (inner.removeFromLeft (knobW).reduced (1, 0));
+            lfoKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
+
+        lfoGraph.setBounds (inner.reduced (2, 4));
     }
 
-    //== Envelopes ===========================================================
+    //== Mod envelope ========================================================
     {
-        auto ampInner = content (ampGroup.getBounds());
-        const int ampW = ampInner.getWidth() / 4;
+        auto inner = modEnvCard.getContentBounds();
+        auto knobRow = inner.removeFromTop (juce::jlimit (80, 140, juce::roundToInt (inner.getHeight() * 0.45f)));
+        const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
-            ampKnobs[i]->setBounds (ampInner.removeFromLeft (ampW).reduced (2, 0));
+            modKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
-        auto modInner = content (modGroup.getBounds());
-        const int modW = modInner.getWidth() / 4;
-
-        for (int i = 0; i < 4; ++i)
-            modKnobs[i]->setBounds (modInner.removeFromLeft (modW).reduced (2, 0));
+        modGraph.setBounds (inner.reduced (2, 4));
     }
 
-    //== Chorus ==============================================================
+    //== Routing & matrix ====================================================
+    routingGraph.setBounds (utilCard.getContentBounds());
+
+    //== Amp envelope ========================================================
     {
-        auto inner = content (chorusGroup.getBounds());
-        const int knobW = inner.getWidth() / 3;
+        auto inner = ampEnvCard.getContentBounds();
+        auto knobRow = inner.removeFromTop (juce::jlimit (80, 150, juce::roundToInt (inner.getHeight() * 0.42f)));
+        const int knobW = knobRow.getWidth() / 4;
+
+        for (int i = 0; i < 4; ++i)
+            ampKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
+
+        ampGraph.setBounds (inner.reduced (2, 4));
+    }
+
+    //== Filter ==============================================================
+    {
+        auto inner = filterCard.getContentBounds();
+
+        filterType[0]->setBounds (inner.removeFromTop (juce::jlimit (30, 40, inner.getHeight() / 7)));
+        inner.removeFromTop (6);
+
+        auto knobRow = inner.removeFromTop (juce::jlimit (64, 110, juce::roundToInt (inner.getHeight() * 0.45f)));
+        const int knobW = knobRow.getWidth() / 3;
 
         for (int i = 0; i < 3; ++i)
-            chorusKnobs[i]->setBounds (inner.removeFromLeft (knobW).reduced (2, 0));
+            filterKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
+
+        filterGraph.setBounds (inner.reduced (2, 4));
     }
 
-    //== Delay ===============================================================
+    //== FX ==================================================================
     {
-        auto inner = content (delayGroup.getBounds());
+        const auto rows = smoove::ui::splitVertical<3> (fxCard.getContentBounds(), 4);
 
-        auto leftColumn = inner.removeFromLeft (px (112));
-        delayToggles[0]->setBounds (leftColumn.removeFromTop (py (24)));
-        leftColumn.removeFromTop (py (6));
-        delayChoices[0]->setBounds (leftColumn.removeFromTop (py (42)));
+        {   // chorus
+            auto r = rows[0];
+            const int knobW = r.getWidth() / 3;
 
-        inner.removeFromLeft (px (8));
-        const int knobW = inner.getWidth() / 4;
+            for (int i = 0; i < 3; ++i)
+                chorusKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+        }
+
+        {   // delay
+            auto r = rows[1];
+
+            auto switches = r.removeFromLeft (juce::jmax (62, juce::roundToInt (r.getWidth() * 0.28f)));
+            delayToggles[0]->setBounds (switches.removeFromTop (switches.getHeight() / 2).reduced (0, 1));
+            delayChoices[0]->setBounds (switches.reduced (0, 1));
+
+            r.removeFromLeft (4);
+            const int knobW = r.getWidth() / 4;
+
+            for (int i = 0; i < 4; ++i)
+                delayKnobs[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
+        }
+
+        {   // master
+            auto r = rows[2];
+
+            auto toggleArea = r.removeFromRight (juce::jmax (56, juce::roundToInt (r.getWidth() * 0.3f)));
+            masterToggles[0]->setBounds (toggleArea.reduced (0, 2));
+
+            r.removeFromRight (4);
+            masterKnobs[0]->setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (1, 0));
+            masterKnobs[1]->setBounds (r.reduced (1, 0));
+        }
+    }
+
+    //== Macro strip =========================================================
+    {
+        auto strip = wb.macroStrip;
+
+        pitchLabel.setBounds (strip.getX(), strip.getY(), 36, 10);
+        modLabel.setBounds (strip.getX() + 40, strip.getY(), 36, 10);
+
+        pitchWheel.setBounds (strip.getX(), strip.getY() + 10, 36, strip.getHeight() - 10);
+        modWheel.setBounds (strip.getX() + 40, strip.getY() + 10, 36, strip.getHeight() - 10);
+
+        auto macros = strip.withTrimmedLeft (86).reduced (4, 2);
+        const int slots = 5;
+        const int slotW = juce::jmax (24, macros.getWidth() / slots);
+
+        unisonChoice[0]->setBounds (macros.removeFromLeft (slotW).reduced (2, 0));
 
         for (int i = 0; i < 4; ++i)
-            delayKnobs[i]->setBounds (inner.removeFromLeft (knobW).reduced (1, 0));
+            macroKnobs[i]->setBounds (macros.removeFromLeft (slotW).reduced (2, 0));
     }
 
-    //== Master ==============================================================
-    {
-        auto inner = content (masterGroup.getBounds());
-
-        peakMeter.setBounds (inner.removeFromRight (px (96)).reduced (4, 0));
-        inner.removeFromRight (px (8));
-
-        auto knobRow = inner.removeFromTop (inner.getHeight() - py (22));
-        masterKnobs[0]->setBounds (knobRow.removeFromLeft (knobRow.getWidth() / 2).reduced (2, 0));
-        masterKnobs[1]->setBounds (knobRow.reduced (2, 0));
-
-        masterToggles[0]->setBounds (inner.removeFromTop (py (22)));
-    }
-
-    //== Wheels + keyboard ===================================================
-    {
-        auto wheelArea = area (8, 712, 120, 110);
-        const int halfW = wheelArea.getWidth() / 2;
-
-        auto labelRow = wheelArea.removeFromBottom (py (14));
-        pitchLabel.setBounds (labelRow.removeFromLeft (halfW));
-        modLabel.setBounds (labelRow);
-
-        pitchWheel.setBounds (wheelArea.removeFromLeft (halfW).reduced (2, 0));
-        modWheel.setBounds (wheelArea.reduced (2, 0));
-    }
-
-    keyboard.setBounds (area (132, 712, 1100, 110));
-    keyboard.setKeyWidth (juce::jmax (8.0f, (float) keyboard.getWidth() / 42.0f));
+    //== Keyboard ============================================================
+    keyboard.setBounds (wb.keyboardBar);
+    keyboard.setKeyWidth (juce::jmax (10.0f, (float) keyboard.getWidth() / 42.0f));
 }

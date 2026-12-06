@@ -4,10 +4,12 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "PluginProcessor.h"
-#include "SynthLookAndFeel.h"
+#include "SmooveLayout.h"
+#include "SmooveEditorWiring.h"
 
 //==============================================================================
-class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor
+class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                    private juce::ListBoxModel
 {
 public:
     explicit FMSynthAudioProcessorEditor (FMSynthAudioProcessor&);
@@ -17,46 +19,35 @@ public:
     void resized() override;
 
 private:
+    using ModuleCard = smoove::ui::ModuleCard;
+
     //== Small reusable controls =============================================
-    // The tiny caption above a knob or choice follows the control's height, with
-    // legibility floors, so it keeps its share of a freely resized window.
-    static int paramLabelHeight (int controlHeight, bool compact)
-    {
-        const float ratio = compact ? 0.33f : 0.062f;
-        const int   h     = juce::roundToInt ((float) controlHeight * ratio);
-
-        return compact ? juce::jlimit (7, 12, h) : juce::jlimit (9, 13, h);
-    }
-
-    static juce::Font paramLabelFont (int labelHeight)
-    {
-        return juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelHeight * 0.79f),
-                                             juce::Font::bold));
-    }
-
     struct ParamKnob : public juce::Component
     {
         ParamKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
-                   const juce::String& displayName)
-            : attachment (state, paramId, slider)
+                   const juce::String& displayName, bool compact = false)
+            : attachment (state, paramId, slider), isCompact (compact)
         {
             slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 66, 13);
+            slider.setTextBoxStyle (compact ? juce::Slider::NoTextBox
+                                            : juce::Slider::TextBoxBelow,
+                                    false, 64, 13);
             addAndMakeVisible (slider);
 
             name.setText (displayName, juce::dontSendNotification);
             name.setJustificationType (juce::Justification::centred);
-            name.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
-            name.setColour (juce::Label::textColourId, juce::Colour (0xff8c93a8));
+            name.setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
             addAndMakeVisible (name);
         }
 
         void resized() override
         {
             auto r = getLocalBounds();
-            const int labelH = paramLabelHeight (r.getHeight(), false);
+            const int labelH = juce::jlimit (8, 13,
+                juce::roundToInt ((float) r.getHeight() * (isCompact ? 0.28f : 0.2f)));
 
-            name.setFont (paramLabelFont (labelH));
+            name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
+                                                         juce::Font::bold)));
             name.setBounds (r.removeFromTop (labelH));
             slider.setBounds (r);
         }
@@ -64,12 +55,13 @@ private:
         juce::Slider slider;
         juce::Label name;
         juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+        bool isCompact = false;
     };
 
     struct ParamChoice : public juce::Component
     {
         ParamChoice (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
-                     const juce::String& displayName)
+                     const juce::String& displayName, bool compact = false)
             : attachment (state, paramId, box)
         {
             if (auto* p = state.getParameter (paramId))
@@ -81,9 +73,9 @@ private:
             if (displayName.isNotEmpty())
             {
                 name.setText (displayName, juce::dontSendNotification);
-                name.setJustificationType (juce::Justification::centredLeft);
-                name.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
-                name.setColour (juce::Label::textColourId, juce::Colour (0xff8c93a8));
+                name.setJustificationType (compact ? juce::Justification::centred
+                                                   : juce::Justification::centredLeft);
+                name.setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
                 addAndMakeVisible (name);
             }
         }
@@ -94,9 +86,11 @@ private:
 
             if (name.getText().isNotEmpty())
             {
-                const int labelH = paramLabelHeight (r.getHeight(), true);
+                const int labelH = juce::jlimit (8, 13,
+                    juce::roundToInt ((float) r.getHeight() * 0.3f));
 
-                name.setFont (paramLabelFont (labelH));
+                name.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 9.5f, (float) labelH * 0.82f),
+                                                             juce::Font::bold)));
                 name.setBounds (r.removeFromTop (labelH));
             }
 
@@ -142,56 +136,308 @@ private:
 
     struct PeakMeter : public juce::Component, private juce::Timer
     {
-        PeakMeter (FMSynthAudioProcessor& p, SynthLookAndFeel& l) : proc (p), lnf (l) { startTimerHz (30); }
+        explicit PeakMeter (FMSynthAudioProcessor& p) : proc (p) { startTimerHz (30); }
 
         void paint (juce::Graphics& g) override
         {
-            lnf.drawPeakMeter (g, getLocalBounds().toFloat(), proc.getPeakLevel (0), proc.getPeakLevel (1));
+            auto b = getLocalBounds().toFloat();
+
+            g.setColour (smoove::ui::Palette::bgDeep);
+            g.fillRoundedRectangle (b, 3.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+
+            auto inner = b.reduced (5.0f, 4.0f);
+            const float barW = (inner.getWidth() - 4.0f) * 0.5f;
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                auto bar = juce::Rectangle<float> (inner.getX() + (float) ch * (barW + 4.0f),
+                                                   inner.getY(), barW, inner.getHeight());
+
+                g.setColour (smoove::ui::Palette::controlBg);
+                g.fillRect (bar);
+
+                const float level = juce::jlimit (0.0f, 1.0f, proc.getPeakLevel (ch));
+                const float filledH = bar.getHeight() * level;
+
+                g.setColour (level > 0.88f ? juce::Colour (0xffe0674d) : smoove::ui::Palette::accentTeal);
+                g.fillRect (bar.withHeight (filledH).translated (0.0f, bar.getHeight() - filledH));
+
+                g.setColour (smoove::ui::Palette::borderSubtle);
+                g.drawRect (bar, 1.0f);
+            }
         }
 
     private:
         void timerCallback() override  { repaint(); }
 
         FMSynthAudioProcessor& proc;
-        SynthLookAndFeel& lnf;
     };
 
     struct WavePreview : public juce::Component, private juce::Timer
     {
-        WavePreview (FMSynthAudioProcessor& p, SynthLookAndFeel& l) : proc (p), lnf (l) { startTimerHz (15); }
+        explicit WavePreview (FMSynthAudioProcessor& p) : proc (p) { startTimerHz (20); }
+
+        static float wave (int type, float phase)
+        {
+            phase -= std::floor (phase);
+
+            switch (type)
+            {
+                case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
+                case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
+                case 2:  return 2.0f * phase - 1.0f;
+                default: return phase < 0.5f ? 1.0f : -1.0f;
+            }
+        }
 
         void paint (juce::Graphics& g) override
         {
-            SynthLookAndFeel::WavePreviewSettings settings;
+            auto b = getLocalBounds().toFloat();
+
+            g.setColour (smoove::ui::Palette::bgDeep);
+            g.fillRoundedRectangle (b, 4.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 4.0f, 1.0f);
+
+            auto inner = b.reduced (8.0f, 5.0f);
+
+            g.setColour (smoove::ui::Palette::borderSubtle.withAlpha (0.45f));
+            g.drawHorizontalLine (juce::roundToInt (inner.getCentreY()), inner.getX(), inner.getRight());
+
+            int   waves[3] {};
+            float ratios[3] {};
+            float levels[3] {};
 
             for (int i = 0; i < 3; ++i)
             {
                 const auto suffix = juce::String (i + 1);
 
                 if (auto* w = proc.apvts.getRawParameterValue ("osc" + suffix + "_wave"))
-                    settings.waves[i] = (int) w->load();
+                    waves[i] = (int) w->load();
 
                 if (auto* r = proc.apvts.getRawParameterValue ("osc" + suffix + "_ratio"))
-                    settings.ratios[i] = r->load();
+                    ratios[i] = r->load();
 
                 if (auto* l = proc.apvts.getRawParameterValue ("osc" + suffix + "_level"))
-                    settings.levels[i] = l->load();
+                    levels[i] = l->load();
             }
 
-            settings.fm21 = proc.apvts.getRawParameterValue ("fm_2to1")->load();
-            settings.fm32 = proc.apvts.getRawParameterValue ("fm_3to2")->load();
-            settings.fm31 = proc.apvts.getRawParameterValue ("fm_3to1")->load();
-            settings.fmEnv = proc.apvts.getRawParameterValue ("fm_env_depth")->load();
+            const float fm21 = proc.apvts.getRawParameterValue ("fm_2to1")->load();
+            const float fm32 = proc.apvts.getRawParameterValue ("fm_3to2")->load();
+            const float fm31 = proc.apvts.getRawParameterValue ("fm_3to1")->load();
+            const float fmEnv = proc.apvts.getRawParameterValue ("fm_env_depth")->load();
 
-            lnf.drawFMWavePreview (g, getLocalBounds().toFloat(), settings);
+            juce::Path path;
+            const int steps = 180;
+
+            for (int s = 0; s < steps; ++s)
+            {
+                const float phase = (float) s / (float) (steps - 1) * 4.0f;
+                const float p3 = phase * ratios[2];
+                const float s3 = wave (waves[2], p3);
+                const float s2 = wave (waves[1], phase * ratios[1] + s3 * fm32 * 0.5f);
+                const float s1 = wave (waves[0], phase * ratios[0]
+                                                      + s2 * fm21 * 0.5f
+                                                      + s3 * fm31 * 0.5f);
+
+                float v = s1 * levels[0] + s2 * levels[1] + s3 * levels[2];
+                v = juce::jlimit (-1.0f, 1.0f, v * (1.0f + fmEnv * 0.4f));
+
+                const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
+                const float y = inner.getCentreY() - v * inner.getHeight() * 0.45f;
+
+                if (s == 0)
+                    path.startNewSubPath (x, y);
+                else
+                    path.lineTo (x, y);
+            }
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.strokePath (path, juce::PathStrokeType (1.4f));
         }
 
     private:
         void timerCallback() override  { repaint(); }
 
         FMSynthAudioProcessor& proc;
-        SynthLookAndFeel& lnf;
     };
+
+    //== Thin parameter read-outs painted as scope/diagram cards ===============
+    struct ParamGraph : public juce::Component, private juce::Timer
+    {
+        enum Kind { ampEnv, modEnv, filterCurve, lfoWave, routing };
+
+        ParamGraph (FMSynthAudioProcessor& p, Kind k) : proc (p), kind (k) { startTimerHz (12); }
+
+        float param (const char* id, float fallback) const
+        {
+            if (auto* p = proc.apvts.getRawParameterValue (id))
+                return p->load();
+
+            return fallback;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto b = getLocalBounds().toFloat();
+
+            g.setColour (smoove::ui::Palette::bgDeep);
+            g.fillRoundedRectangle (b, 3.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+
+            if (b.getWidth() < 12.0f || b.getHeight() < 12.0f)
+                return;
+
+            auto inner = b.reduced (7.0f, 6.0f);
+
+            switch (kind)
+            {
+                case ampEnv:
+                case modEnv:    paintEnvelope (g, inner, kind == modEnv); break;
+                case filterCurve: paintFilter (g, inner); break;
+                case lfoWave:   paintLfo (g, inner); break;
+                case routing:   paintRouting (g, inner); break;
+            }
+        }
+
+    private:
+        void timerCallback() override  { repaint(); }
+
+        void paintEnvelope (juce::Graphics& g, juce::Rectangle<float> inner, bool mod)
+        {
+            const float a = param (mod ? "mod_attack"  : "amp_attack",  0.005f);
+            const float d = param (mod ? "mod_decay"   : "amp_decay",   0.3f);
+            const float s = param (mod ? "mod_sustain" : "amp_sustain", 0.8f);
+            const float r = param (mod ? "mod_release" : "amp_release", 0.3f);
+
+            const float w = inner.getWidth();
+            const float h = inner.getHeight();
+
+            const float attackX = inner.getX() + w * juce::jmin (0.28f, 0.04f + a * 0.45f);
+            const float decayX  = attackX + w * juce::jmin (0.4f, 0.08f + d * 0.45f);
+            const float releaseX = inner.getRight() - w * juce::jlimit (0.06f, 0.3f, 0.04f + r * 0.35f);
+            const float sustainY = inner.getY() + h * (1.0f - juce::jlimit (0.0f, 1.0f, s));
+
+            juce::Path path;
+            path.startNewSubPath (inner.getX(), inner.getBottom());
+            path.lineTo (attackX, inner.getY());
+            path.lineTo (decayX, sustainY);
+            path.lineTo (juce::jmax (decayX, releaseX), sustainY);
+            path.lineTo (inner.getRight(), inner.getBottom());
+
+            g.setColour (smoove::ui::Palette::accentTeal.withAlpha (0.25f));
+            g.strokePath (path, juce::PathStrokeType (3.0f));
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.strokePath (path, juce::PathStrokeType (1.5f));
+        }
+
+        void paintFilter (juce::Graphics& g, juce::Rectangle<float> inner)
+        {
+            const float cutoff = juce::jmax (20.0f, param ("filter_cutoff", 8000.0f));
+            const float res = param ("filter_res", 0.15f);
+            const float norm = juce::jlimit (0.0f, 1.0f,
+                std::log (cutoff / 20.0f) / std::log (1000.0f));
+
+            const float w = inner.getWidth();
+            const float h = inner.getHeight();
+            const float x = inner.getX() + w * norm;
+            const float topY = inner.getY() + h * 0.16f;
+            const float bottomY = inner.getBottom() - h * 0.08f;
+
+            juce::Path path;
+            path.startNewSubPath (inner.getX(), topY);
+            path.lineTo (x - w * 0.03f, topY);
+            path.quadraticTo (x, topY, x + w * 0.02f, topY + (bottomY - topY) * (0.35f + res * 0.2f));
+            path.lineTo (x + w * 0.05f, bottomY);
+            path.lineTo (inner.getRight(), bottomY);
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.strokePath (path, juce::PathStrokeType (1.6f));
+        }
+
+        void paintLfo (juce::Graphics& g, juce::Rectangle<float> inner)
+        {
+            const int   waveType = (int) param ("lfo_wave", 0.0f);
+            const float rate = param ("lfo_rate", 5.0f);
+            const float cycles = juce::jlimit (1.0f, 4.0f, rate * 0.25f);
+
+            juce::Path path;
+            const int steps = 140;
+
+            for (int s = 0; s < steps; ++s)
+            {
+                const float phase = (float) s / (float) (steps - 1) * cycles;
+                const float v = WavePreview::wave (waveType, phase);
+                const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
+                const float y = inner.getCentreY() - v * inner.getHeight() * 0.42f;
+
+                if (s == 0)
+                    path.startNewSubPath (x, y);
+                else
+                    path.lineTo (x, y);
+            }
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.strokePath (path, juce::PathStrokeType (1.4f));
+        }
+
+        void paintRouting (juce::Graphics& g, juce::Rectangle<float> inner)
+        {
+            const float w = inner.getWidth();
+            const float h = inner.getHeight();
+
+            const juce::Point<float> osc1 (inner.getX() + 10.0f, inner.getY() + h * 0.2f);
+            const juce::Point<float> osc2 (inner.getX() + 10.0f, inner.getY() + h * 0.5f);
+            const juce::Point<float> osc3 (inner.getX() + 10.0f, inner.getY() + h * 0.8f);
+            const juce::Point<float> fm   (inner.getX() + w * 0.52f, inner.getY() + h * 0.5f);
+            const juce::Point<float> filt (inner.getRight() - 12.0f, inner.getY() + h * 0.5f);
+
+            const float fm21 = param ("fm_2to1", 0.0f);
+            const float fm32 = param ("fm_3to2", 0.0f);
+            const float fm31 = param ("fm_3to1", 0.0f);
+
+            auto line = [&g] (juce::Point<float> a, juce::Point<float> b, float amount)
+            {
+                juce::ignoreUnused (amount);
+                g.setColour (smoove::ui::Palette::borderStrong);
+                g.drawLine (juce::Line<float> (a, b), 1.2f);
+            };
+
+            auto node = [&g] (juce::Point<float> p, bool active)
+            {
+                const auto rect = juce::Rectangle<float> (9.0f, 9.0f).withCentre (p);
+
+                g.setColour (active ? smoove::ui::Palette::accentTeal
+                                    : smoove::ui::Palette::controlBg);
+                g.fillEllipse (rect);
+
+                g.setColour (smoove::ui::Palette::borderStrong);
+                g.drawEllipse (rect, 1.0f);
+            };
+
+            line (osc3, fm, fm32 + fm31);
+            line (osc2, fm, fm21);
+            line (fm, filt, 1.0f);
+
+            node (osc1, true);
+            node (osc2, fm21 > 0.01f);
+            node (osc3, fm32 + fm31 > 0.01f);
+            node (fm, fm21 + fm32 + fm31 > 0.01f);
+            node (filt, true);
+        }
+
+        FMSynthAudioProcessor& proc;
+        Kind kind;
+    };
+
+    //== ListBoxModel: preset browser ========================================
+    int getNumRows() override;
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
 
     //== Helpers =============================================================
     void refreshPresetBox();
@@ -199,10 +445,17 @@ private:
     void showDeletePresetDialog();
 
     FMSynthAudioProcessor& processor;
-    SynthLookAndFeel lnf;
+    smoove::ui::SmooveLookAndFeel lnf;
 
-    juce::GroupComponent oscGroup[3], fmGroup, filterGroup, lfoGroup, ampGroup, modGroup,
-                         chorusGroup, delayGroup, masterGroup;
+    ModuleCard browseCard   { "PRESETS & CONTENT" };
+    ModuleCard oscCard      { "OSCILLATORS" };
+    ModuleCard fmCard       { "FM MATRIX" };
+    ModuleCard lfoCard      { "LFO 1 & 2" };
+    ModuleCard modEnvCard   { "MOD ENVELOPES" };
+    ModuleCard utilCard     { "ROUTING & MATRIX" };
+    ModuleCard ampEnvCard   { "AMP ENVELOPE" };
+    ModuleCard filterCard   { "FILTER 1" };
+    ModuleCard fxCard       { "SHAPER / FX" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
@@ -213,17 +466,28 @@ private:
     juce::OwnedArray<ParamToggle> lfoToggles;
     juce::OwnedArray<ParamKnob>   lfoKnobs;
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
+    juce::OwnedArray<ParamChoice> unisonChoice;
+    juce::OwnedArray<ParamKnob>   macroKnobs;
     juce::OwnedArray<ParamKnob>   chorusKnobs;
-    juce::OwnedArray<ParamToggle> delayToggles, masterToggles;
+    juce::OwnedArray<ParamToggle> delayToggles;
     juce::OwnedArray<ParamChoice> delayChoices;
     juce::OwnedArray<ParamKnob>   delayKnobs;
     juce::OwnedArray<ParamKnob>   masterKnobs;
+    juce::OwnedArray<ParamToggle> masterToggles;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevPreset { "<" }, nextPreset { ">" }, savePreset { "Save" }, deletePreset { "Del" };
+    juce::ListBox presetList { "Presets", this };
+    juce::TextButton prevPreset { "<" }, nextPreset { ">" },
+                     savePreset { "Save" }, deletePreset { "Del" };
 
-    WavePreview wavePreview { processor, lnf };
-    PeakMeter   peakMeter   { processor, lnf };
+    WavePreview wavePreview { processor };
+    PeakMeter   peakMeter   { processor };
+
+    ParamGraph ampGraph    { processor, ParamGraph::ampEnv };
+    ParamGraph modGraph    { processor, ParamGraph::modEnv };
+    ParamGraph filterGraph { processor, ParamGraph::filterCurve };
+    ParamGraph lfoGraph    { processor, ParamGraph::lfoWave };
+    ParamGraph routingGraph{ processor, ParamGraph::routing };
 
     PitchWheel pitchWheel;
     juce::Slider modWheel;
