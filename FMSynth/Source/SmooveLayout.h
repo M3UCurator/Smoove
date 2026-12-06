@@ -40,8 +40,27 @@ struct WorkstationBounds
         bounds.removeFromBottom(gap);
 
         const int totalW = bounds.getWidth();
-        const int browserW = juce::jlimit(190, 280, juce::roundToInt(totalW * 0.19f));
-        const int rightW   = juce::jlimit(270, 390, juce::roundToInt(totalW * 0.27f));
+        int browserW = juce::jlimit(190, 280, juce::roundToInt(totalW * 0.19f));
+        int rightW   = juce::jlimit(270, 390, juce::roundToInt(totalW * 0.27f));
+
+        // Keep a usable center column; shrink the side panels on tiny hosts.
+        constexpr int minCenterW = 260;
+
+        if (browserW + rightW + minCenterW + 2 * gap > totalW)
+        {
+            int over = browserW + rightW + minCenterW + 2 * gap - totalW;
+
+            if (rightW - over >= 180)
+            {
+                rightW -= over;
+            }
+            else
+            {
+                over -= (rightW - 180);
+                rightW = 180;
+                browserW = juce::jmax(120, browserW - over);
+            }
+        }
 
         out.browserPanel = bounds.removeFromLeft(browserW);
         bounds.removeFromLeft(gap);
@@ -49,7 +68,7 @@ struct WorkstationBounds
         out.rightColumn = bounds.removeFromRight(rightW);
         bounds.removeFromRight(gap);
 
-        const int topH = juce::jlimit(190, 270, juce::roundToInt(bounds.getHeight() * 0.56f));
+        const int topH = juce::jlimit(150, 270, juce::roundToInt(bounds.getHeight() * 0.56f));
         out.centerTop = bounds.removeFromTop(topH);
         bounds.removeFromTop(gap);
         out.centerBottom = bounds;

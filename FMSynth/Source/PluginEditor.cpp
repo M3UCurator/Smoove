@@ -189,7 +189,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addAndMakeVisible (keyboard);
 
     setResizable (true, true);
-    setResizeLimits (designW / 2, designH / 2, designW * 2, designH * 2);
+    // Dense cards need room for both captions and value boxes.
+    setResizeLimits (900, 620, designW * 2, designH * 2);
 
     setSize (designW, designH);
 }
@@ -440,7 +441,7 @@ void FMSynthAudioProcessorEditor::resized()
     //== Mod envelope ========================================================
     {
         auto inner = modEnvCard.getContentBounds();
-        auto knobRow = inner.removeFromTop (juce::jlimit (80, 140, juce::roundToInt (inner.getHeight() * 0.45f)));
+        auto knobRow = inner.removeFromTop (juce::jlimit (64, 140, juce::roundToInt (inner.getHeight() * 0.45f)));
         const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
@@ -455,7 +456,7 @@ void FMSynthAudioProcessorEditor::resized()
     //== Amp envelope ========================================================
     {
         auto inner = ampEnvCard.getContentBounds();
-        auto knobRow = inner.removeFromTop (juce::jlimit (80, 150, juce::roundToInt (inner.getHeight() * 0.42f)));
+        auto knobRow = inner.removeFromTop (juce::jlimit (64, 150, juce::roundToInt (inner.getHeight() * 0.42f)));
         const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
@@ -468,10 +469,10 @@ void FMSynthAudioProcessorEditor::resized()
     {
         auto inner = filterCard.getContentBounds();
 
-        filterType[0]->setBounds (inner.removeFromTop (juce::jlimit (30, 40, inner.getHeight() / 7)));
-        inner.removeFromTop (6);
+        filterType[0]->setBounds (inner.removeFromTop (juce::jlimit (22, 40, inner.getHeight() / 7)));
+        inner.removeFromTop (4);
 
-        auto knobRow = inner.removeFromTop (juce::jlimit (64, 110, juce::roundToInt (inner.getHeight() * 0.45f)));
+        auto knobRow = inner.removeFromTop (juce::jlimit (52, 110, juce::roundToInt (inner.getHeight() * 0.45f)));
         const int knobW = knobRow.getWidth() / 3;
 
         for (int i = 0; i < 3; ++i)

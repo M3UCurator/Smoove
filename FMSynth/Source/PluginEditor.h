@@ -53,6 +53,12 @@ private:
                                                              juce::Font::bold)));
 
             name.setBounds (r.removeFromTop (labelH));
+
+            if (! isCompact)
+                slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false,
+                                        juce::jlimit (24, 64, r.getWidth()),
+                                        juce::jlimit (10, 13, labelH + 2));
+
             slider.setBounds (r);
         }
 

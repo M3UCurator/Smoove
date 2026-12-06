@@ -83,7 +83,11 @@ struct CenterZones
 
         // Upper center: ~66% OSC 1-3, ~34% FM Matrix
         auto topRow = wb.centerTop;
-        const int fmW = juce::jlimit(165, 260, juce::roundToInt(topRow.getWidth() * 0.34f));
+        int fmW = juce::jlimit(120, 260, juce::roundToInt(topRow.getWidth() * 0.34f));
+
+        // The FM card never squeezes the oscillator stack past a usable width.
+        fmW = juce::jmin(fmW, juce::jmax(48, topRow.getWidth() - 120));
+
         cz.fmMatrixArea = topRow.removeFromRight(fmW);
         topRow.removeFromRight(gap);
         cz.oscStackArea = topRow;
