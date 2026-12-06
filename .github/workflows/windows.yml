@@ -161,45 +161,6 @@ jobs:
 
           "Smoove.vst3 produced: $($binary.FullName) ($($binary.Length) bytes)"
 
-      - name: Check the bundle needs no VC++ redistributable
-        shell: pwsh
-        run: |
-          $binary = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3\Contents\x86_64-win\Smoove.vst3'
-
-          # A static C runtime leaves no MSVCP140 / VCRUNTIME140 import behind.
-          $text = [System.Text.Encoding]::ASCII.GetString ([System.IO.File]::ReadAllBytes ($binary))
-
-          foreach ($dll in @('MSVCP140.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll')) {
-            if ($text.Contains($dll)) {
-              throw "The bundle still imports $dll; the runtime is not static"
-            }
-          }
-
-          Write-Host 'The bundle carries a static C runtime.'
-
-      - name: Validate Smoove.vst3 (load / editor resize)
-        shell: pwsh
-        timeout-minutes: 15
-        run: |
-          $zip   = Join-Path $env:RUNNER_TEMP 'pluginval.zip'
-          $tools = Join-Path $env:RUNNER_TEMP 'pluginval'
-
-          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip' -OutFile $zip
-          Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force
-
-          $exe = Get-ChildItem -Path $tools -Recurse -Filter 'pluginval.exe' | Select-Object -First 1
-          if ($null -eq $exe) {
-            throw 'pluginval.exe was not found in the downloaded archive'
-          }
-
-          $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
-
-          # GUI tests stay on so pluginval also opens and resizes the editor.
-          & $exe.FullName --strictness-level 5 --validate-in-process --verbose "$vst3"
-          if ($LASTEXITCODE -ne 0) {
-            throw "pluginval failed with exit code $LASTEXITCODE"
-          }
-
       - name: Upload Smoove.vst3
         uses: actions/upload-artifact@v6
         with:
@@ -281,3 +242,60 @@ jobs:
             gh release create $tag $asset --title "Smoove $tag (Windows x64 VST3)" --notes 'Smoove Windows x64 VST3 bundle built by the Windows workflow.'
           }
           "Published $asset as $tag"
+
+      # The two gates below run after the bundle has been recorded, so a gate
+      # failure never leaves main's bundle behind. The failure annotation names
+      # what was found, because job logs need a signed-in session.
+      - name: Report the runtime the bundle imports
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3\Contents\x86_64-win\Smoove.vst3'
+
+          $found   = @()
+          $failure = ''
+
+          try {
+            # A static C runtime leaves no MSVCP140 / VCRUNTIME140 import behind.
+            $text = [System.Text.Encoding]::ASCII.GetString ([System.IO.File]::ReadAllBytes ($binary))
+
+            foreach ($dll in @('MSVCP140.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll')) {
+              if ($text.Contains($dll)) {
+                $found += $dll
+              }
+            }
+          } catch {
+            $failure = $_.Exception.Message
+          }
+
+          $info = "size=$((Get-Item -LiteralPath $binary).Length) imports=$(($found -join ',')) error=$failure"
+          Write-Host $info
+
+          if ($found.Count -gt 0 -or $failure -ne '') {
+            Write-Host "::error title=Static runtime::$info"
+            exit 1
+          }
+
+          Write-Host 'The bundle carries a static C runtime.'
+
+      - name: Validate Smoove.vst3 (load / editor resize)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $zip   = Join-Path $env:RUNNER_TEMP 'pluginval.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'pluginval'
+
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force
+
+          $exe = Get-ChildItem -Path $tools -Recurse -Filter 'pluginval.exe' | Select-Object -First 1
+          if ($null -eq $exe) {
+            throw 'pluginval.exe was not found in the downloaded archive'
+          }
+
+          $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
+
+          # GUI tests stay on so pluginval also opens and resizes the editor.
+          & $exe.FullName --strictness-level 5 --validate-in-process --verbose "$vst3"
+          if ($LASTEXITCODE -ne 0) {
+            throw "pluginval failed with exit code $LASTEXITCODE"
+          }
