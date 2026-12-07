@@ -30,8 +30,8 @@ private:
     struct ParamKnob : public juce::Component
     {
         ParamKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
-                   const juce::String& displayName, bool compact = false)
-            : attachment (state, paramId, slider), isCompact (compact)
+                   const juce::String& displayName, bool compact = false, bool tealCaption = false)
+            : attachment (state, paramId, slider), isCompact (compact), isTealCaption (tealCaption)
         {
             // One shared formatter keeps every read-out short and consistent.
             const auto kind = smoove::ui::ValueFormat::kindForParameter (paramId);
@@ -56,7 +56,9 @@ private:
 
             name.setText (displayName, juce::dontSendNotification);
             name.setJustificationType (juce::Justification::centred);
-            name.setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
+            name.setColour (juce::Label::textColourId,
+                            tealCaption ? smoove::ui::Palette::accentTeal
+                                        : smoove::ui::Palette::textMuted);
             addAndMakeVisible (name);
 
             // Screen readers announce the parameter, not just the knob.
@@ -69,7 +71,10 @@ private:
             auto r = getLocalBounds();
             const int labelH = smoove::ui::SmooveLookAndFeel::captionLabelHeight (r.getHeight(), isCompact);
 
-            name.setFont (smoove::ui::SmooveLookAndFeel::captionFont (labelH, isCompact));
+            if (isTealCaption)
+                name.setFont (juce::Font (juce::FontOptions (smoove::ui::SmooveLookAndFeel::readoutFontSize)));
+            else
+                name.setFont (smoove::ui::SmooveLookAndFeel::captionFont (labelH, isCompact));
 
             name.setBounds (r.removeFromTop (labelH));
 
@@ -85,6 +90,7 @@ private:
         juce::Label name;
         juce::AudioProcessorValueTreeState::SliderAttachment attachment;
         bool isCompact = false;
+        bool isTealCaption = false;
     };
 
     struct ParamChoice : public juce::Component

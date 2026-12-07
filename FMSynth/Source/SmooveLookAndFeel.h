@@ -27,6 +27,9 @@ public:
     /** Every dropdown matches the preset row, so cards keep their vertical space. */
     static constexpr int compactChoiceHeight = 24;
 
+    /** Read-out / caption font size shared by slider text boxes and teal captions. */
+    static constexpr float readoutFontSize = 8.0f;
+
     /** One caption rule for every parameter control and read-out. */
     static int captionLabelHeight (int areaHeight, bool compact = false)
     {
@@ -130,7 +133,7 @@ public:
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
         // Compact read-out so longer values (e.g. "8.00 kHz") fit the narrowest box.
-        label->setFont(juce::Font(juce::FontOptions(8.0f)));
+        label->setFont(juce::Font(juce::FontOptions(readoutFontSize)));
         label->setJustificationType(juce::Justification::centred);
         return label;
     }

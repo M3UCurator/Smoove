@@ -56,9 +56,10 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
         content.addAndMakeVisible (*card);
 
     auto addKnob = [this] (const juce::String& id, const juce::String& text,
-                           juce::OwnedArray<ParamKnob>& target, ModuleCard& card, bool compact = false)
+                           juce::OwnedArray<ParamKnob>& target, ModuleCard& card,
+                           bool compact = false, bool tealCaption = false)
     {
-        auto* knob = new ParamKnob (processor.apvts, id, text, compact);
+        auto* knob = new ParamKnob (processor.apvts, id, text, compact, tealCaption);
         target.add (knob);
         card.addAndMakeVisible (knob);
     };
@@ -98,9 +99,9 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     //== Filter ==============================================================
     addChoice ("filter_type", "TYPE", filterType, filterCard, true);
-    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard);
-    addKnob   ("filter_res", "RES", filterKnobs, filterCard);
-    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard);
+    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard, false, true);
+    addKnob   ("filter_res", "RES", filterKnobs, filterCard, false, true);
+    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard, false, true);
 
     //== LFO =================================================================
     addChoice ("lfo_wave", "WAVE", lfoChoices, lfoCard, true);
@@ -834,8 +835,8 @@ void FMSynthAudioProcessorEditor::resized()
             auto inner = masterCard.getContentBounds();
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
-            masterToggles[0]->setBounds (strip.removeFromRight (
-                juce::jlimit (60, 100, juce::roundToInt (strip.getWidth() * 0.25f))).reduced (2, 0));
+            // CLIP is the only control on this strip, so it fills the row.
+            masterToggles[0]->setBounds (strip.reduced (2, 0));
             inner.removeFromTop (4);
 
             const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
