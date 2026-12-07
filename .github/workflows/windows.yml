@@ -251,31 +251,59 @@ jobs:
         run: |
           $binary = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3\Contents\x86_64-win\Smoove.vst3'
 
-          $found   = @()
-          $failure = ''
+          if (-not (Test-Path -LiteralPath $binary)) {
+            throw "Smoove.vst3 was not found at $binary"
+          }
+
+          $bytes = Get-Content -LiteralPath $binary -AsByteStream -Raw
+          $text  = [System.Text.Encoding]::ASCII.GetString($bytes)
+
+          # A static C runtime leaves no MSVCP140 / VCRUNTIME140 import behind.
+          $found = @('MSVCP140.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll') |
+                     Where-Object { $text.Contains($_) }
+
+          $report = "bytes=$($bytes.Length) imports=$($found -join ',')"
+          Write-Host $report
+
+          if ($found.Count -eq 0) {
+            Write-Host 'The bundle carries a static C runtime.'
+            exit 0
+          }
+
+          # Job logs need a signed-in session, so record the finding on the
+          # ci-logs branch where the repository can read it.
+          $worktree = Join-Path $env:RUNNER_TEMP 'ci-logs-wt'
+          if (Test-Path $worktree) { Remove-Item $worktree -Recurse -Force }
+
+          git fetch origin ci-logs 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            git worktree add -B ci-logs $worktree origin/ci-logs
+          } else {
+            git worktree add --orphan -b ci-logs $worktree
+          }
 
           try {
-            # A static C runtime leaves no MSVCP140 / VCRUNTIME140 import behind.
-            $text = [System.Text.Encoding]::ASCII.GetString ([System.IO.File]::ReadAllBytes ($binary))
+            $destDir = Join-Path $worktree 'ci-logs'
+            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+            $report | Out-File -FilePath (Join-Path $destDir 'runtime-report.txt') -Encoding utf8
 
-            foreach ($dll in @('MSVCP140.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll')) {
-              if ($text.Contains($dll)) {
-                $found += $dll
-              }
+            Push-Location $worktree
+            git config user.name  'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git add ci-logs/runtime-report.txt
+
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "Runtime report (${{ github.run_id }})"
+              git push --force origin ci-logs
             }
-          } catch {
-            $failure = $_.Exception.Message
+            Pop-Location
+          } finally {
+            git worktree remove $worktree --force 2>$null
           }
 
-          $info = "size=$((Get-Item -LiteralPath $binary).Length) imports=$(($found -join ',')) error=$failure"
-          Write-Host $info
-
-          if ($found.Count -gt 0 -or $failure -ne '') {
-            Write-Host "::error title=Static runtime::$info"
-            exit 1
-          }
-
-          Write-Host 'The bundle carries a static C runtime.'
+          Write-Host "::error title=Static runtime::$report"
+          exit 1
 
       - name: Validate Smoove.vst3 (load / editor resize)
         shell: pwsh

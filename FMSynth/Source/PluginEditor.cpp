@@ -378,8 +378,6 @@ void FMSynthAudioProcessorEditor::timerCallback()
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
 {
-    isSynthPage = synthPage;
-
     for (auto* card : { &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
                          &ampEnvCard, &filterCard, &modCard })
         card->setVisible (synthPage);
@@ -747,8 +745,8 @@ void FMSynthAudioProcessorEditor::resized()
     {
         auto fxArea = wb.centerTop.getUnion (wb.centerBottom).getUnion (wb.rightColumn);
 
-        auto fxTop = fxArea.removeFromTop (juce::jlimit (150, 2000,
-                                                          juce::roundToInt (fxArea.getHeight() * 0.56f)));
+        auto fxTop = fxArea.removeFromTop (juce::jlimit (150, 230,
+                                                          juce::roundToInt (fxArea.getHeight() * 0.44f)));
         fxArea.removeFromTop (6);
 
         const auto topCards = smoove::ui::splitHorizontal<3> (fxTop, 6);
@@ -794,7 +792,11 @@ void FMSynthAudioProcessorEditor::resized()
         }
 
         //== Drive ===========================================================
-        masterKnobs[0]->setBounds (driveCard.getContentBounds().reduced (6, 2));
+        {
+            auto driveArea = driveCard.getContentBounds();
+            masterKnobs[0]->setBounds (driveArea.withSizeKeepingCentre (
+                juce::jmin (130, driveArea.getWidth()), driveArea.getHeight()).reduced (4, 2));
+        }
 
         //== Tone & width ====================================================
         {

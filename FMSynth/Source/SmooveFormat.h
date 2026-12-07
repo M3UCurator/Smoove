@@ -28,8 +28,7 @@ struct ValueFormat
         rate,          // stored Hz              -> 5.00 Hz
         seconds,       // stored seconds         -> 225 ms / 1.20 s
         milliseconds,  // stored milliseconds    -> 225 ms / 1.20 s
-        decibels,      // stored dB              -> +3.0 dB
-        plain
+        decibels       // stored dB              -> +3.0 dB
     };
 
     static Kind kindForParameter (const juce::String& paramId)
@@ -119,7 +118,6 @@ struct ValueFormat
 
             case Kind::decibels:     return signedNumber (value, 1) + " dB";
 
-            case Kind::plain:        break;
         }
 
         return juce::String (value, 2);
@@ -153,7 +151,6 @@ struct ValueFormat
             case Kind::ratio:
             case Kind::rate:
             case Kind::decibels:
-            case Kind::plain:
                 return signedNumber;
         }
 

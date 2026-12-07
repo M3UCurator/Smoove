@@ -40,6 +40,13 @@ juce_add_plugin(FMSynth
 
 juce_generate_juce_header(FMSynth)
 
+# Set the runtime on the plug-in target itself as well as the variable above,
+# so no CMake scope can leave it on the dynamic CRT.
+if(MSVC)
+    set_property(TARGET FMSynth PROPERTY MSVC_RUNTIME_LIBRARY
+                 "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 target_sources(FMSynth
     PRIVATE
         Source/PluginProcessor.cpp

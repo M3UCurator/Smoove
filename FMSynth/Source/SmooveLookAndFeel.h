@@ -129,7 +129,8 @@ public:
     juce::Label* createSliderTextBox(juce::Slider& slider) override
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
-        label->setFont(juce::Font(juce::FontOptions(10.5f)));
+        // Small enough that "1.69 kHz" / "+1.5 dB" fit the narrowest box.
+        label->setFont(juce::Font(juce::FontOptions(10.0f)));
         label->setJustificationType(juce::Justification::centred);
         return label;
     }
@@ -163,6 +164,52 @@ public:
     juce::Font getComboBoxFont(juce::ComboBox&) override
     {
         return juce::Font(juce::FontOptions(11.0f));
+    }
+
+    // "BYPASS" / "SYNC" / "CLIP" have to fit a 24 px row next to the tick.
+    static juce::Font toggleFont()
+    {
+        return juce::Font (juce::FontOptions (10.5f, juce::Font::bold));
+    }
+
+    void drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
+                           bool isMouseOver, bool isButtonDown) override
+    {
+        auto bounds = button.getLocalBounds().toFloat();
+        const bool on = button.getToggleState();
+
+        g.setColour (on ? Palette::accentDim
+                        : (isMouseOver || isButtonDown ? Palette::controlHover : Palette::controlBg));
+        g.fillRoundedRectangle (bounds, 3.0f);
+
+        g.setColour (on ? Palette::accentTeal : Palette::borderSubtle);
+        g.drawRoundedRectangle (bounds.reduced (0.5f), 3.0f, 1.0f);
+
+        auto textArea = bounds.reduced (4.0f, 1.0f);
+        const float tickSize = juce::jlimit (8.0f, 11.0f, textArea.getHeight() - 2.0f);
+        juce::Rectangle<float> tick (textArea.getX(),
+                                     textArea.getCentreY() - tickSize * 0.5f,
+                                     tickSize, tickSize);
+
+        g.setColour (on ? Palette::accentTeal : Palette::textMuted);
+        g.drawRoundedRectangle (tick.reduced (0.5f), 2.0f, 1.0f);
+
+        if (on)
+        {
+            juce::Path check;
+            check.startNewSubPath (tick.getX() + tickSize * 0.22f, tick.getCentreY());
+            check.lineTo (tick.getCentreX() - 0.5f, tick.getBottom() - tickSize * 0.28f);
+            check.lineTo (tick.getRight() - tickSize * 0.22f, tick.getY() + tickSize * 0.28f);
+            g.strokePath (check, juce::PathStrokeType (1.6f,
+                                                       juce::PathStrokeType::curved,
+                                                       juce::PathStrokeType::rounded));
+        }
+
+        g.setColour (on ? Palette::textPrimary : Palette::textMuted);
+        g.setFont (toggleFont());
+        g.drawFittedText (button.getButtonText(),
+                          textArea.withTrimmedLeft (tickSize + 4.0f).toNearestInt(),
+                          juce::Justification::centredLeft, 1);
     }
 
     void drawButtonBackground(juce::Graphics& g, juce::Button& button,

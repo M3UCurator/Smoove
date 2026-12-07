@@ -75,8 +75,8 @@ private:
 
             if (! isCompact)
                 slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false,
-                                        juce::jlimit (18, 64, r.getWidth()),
-                                        juce::jlimit (10, 13, labelH + 2));
+                                        juce::jlimit (30, 64, r.getWidth()),
+                                        juce::jlimit (11, 14, labelH + 3));
 
             slider.setBounds (r);
         }
@@ -319,7 +319,12 @@ private:
         }
 
     private:
-        void timerCallback() override  { repaint(); }
+        void timerCallback() override
+        {
+            // A hidden page must not keep repainting its graphs.
+            if (isShowing())
+                repaint();
+        }
 
         FMSynthAudioProcessor& proc;
     };
@@ -364,7 +369,12 @@ private:
         }
 
     private:
-        void timerCallback() override  { repaint(); }
+        void timerCallback() override
+        {
+            // A hidden page must not keep repainting its graphs.
+            if (isShowing())
+                repaint();
+        }
 
         void paintEnvelope (juce::Graphics& g, juce::Rectangle<float> inner, bool mod)
         {
@@ -529,7 +539,6 @@ private:
     ScaleRoot content { *this };
 
     int  uiScalePercent = 100;
-    bool isSynthPage    = true;
 
     ModuleCard browseCard   { "PRESETS & CONTENT" };
     ModuleCard oscCard      { "OSCILLATORS" };
@@ -625,7 +634,7 @@ private:
                 g.drawHorizontalLine (juce::roundToInt (y), inner.getX(), inner.getRight());
             }
 
-            const double rate = 44100.0;
+            const double rate = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 44100.0;
             const auto low  = smoove::dsp::Biquad::lowShelf (rate, param ("eq_low_freq", 120.0f),
                                                              param ("eq_low_gain", 1.5f));
             const auto mid  = smoove::dsp::Biquad::peak (rate, param ("eq_mid_freq", 1200.0f),
@@ -666,7 +675,11 @@ private:
         }
 
     private:
-        void timerCallback() override  { repaint(); }
+        void timerCallback() override
+        {
+            if (isShowing())
+                repaint();
+        }
 
         FMSynthAudioProcessor& proc;
     };
