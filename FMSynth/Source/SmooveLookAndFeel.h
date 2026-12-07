@@ -129,8 +129,8 @@ public:
     juce::Label* createSliderTextBox(juce::Slider& slider) override
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
-        // Small enough that "1.69 kHz" / "+1.5 dB" fit the narrowest box.
-        label->setFont(juce::Font(juce::FontOptions(10.0f)));
+        // Compact read-out so longer values (e.g. "8.00 kHz") fit the narrowest box.
+        label->setFont(juce::Font(juce::FontOptions(8.0f)));
         label->setJustificationType(juce::Justification::centred);
         return label;
     }
