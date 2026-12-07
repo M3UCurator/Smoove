@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "SmooveEq.h"
 #include "SmooveFormat.h"
 #include "SynthVoice.h"
 
@@ -109,6 +110,16 @@ int main()
 
     check (peak < 1.5f, "saw peak bounded");
     check (std::abs (sum / 1000.0f) < 0.05f, "saw is zero-mean");
+
+    //== 3-band EQ response ==================================================
+    const auto low  = smoove::dsp::Biquad::lowShelf (48000.0, 120.0, 1.5);
+    const auto mid  = smoove::dsp::Biquad::peak (48000.0, 1200.0, 1.0, -1.0);
+    const auto high = smoove::dsp::Biquad::highShelf (48000.0, 8000.0, 2.0);
+
+    check (near (low.magnitudeDb (48000.0, 20.0), 1.5, 0.6), "eq low shelf lift");
+    check (near (mid.magnitudeDb (48000.0, 1200.0), -1.0, 0.2), "eq mid cut");
+    check (near (high.magnitudeDb (48000.0, 19000.0), 2.0, 0.6), "eq high shelf lift");
+    check (near (mid.magnitudeDb (48000.0, 20.0), 0.0, 0.5), "eq bands stay local");
 
     if (failures == 0)
         std::printf ("All Smoove DSP checks passed.\n");

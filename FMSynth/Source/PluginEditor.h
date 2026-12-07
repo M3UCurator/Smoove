@@ -507,18 +507,46 @@ private:
     void rememberEditorSize();
     void timerCallback() override;
 
+    void setPage (bool synthPage);
+    void applyUiScale (int percent);
+    void paintHeaderArea (juce::Graphics&);
+
+    /** Everything that scales with the UI-scale selector lives in here. */
+    class ScaleRoot : public juce::Component
+    {
+    public:
+        explicit ScaleRoot (FMSynthAudioProcessorEditor& e) noexcept : editor (e) {}
+
+        void paint (juce::Graphics& g) override  { editor.paintHeaderArea (g); }
+
+    private:
+        FMSynthAudioProcessorEditor& editor;
+    };
+
     FMSynthAudioProcessor& processor;
     smoove::ui::SmooveLookAndFeel lnf;
+
+    ScaleRoot content { *this };
+
+    int  uiScalePercent = 100;
+    bool isSynthPage    = true;
 
     ModuleCard browseCard   { "PRESETS & CONTENT" };
     ModuleCard oscCard      { "OSCILLATORS" };
     ModuleCard fmCard       { "FM MATRIX" };
-        ModuleCard lfoCard       { "LFO" };
+    ModuleCard lfoCard      { "LFO" };
     ModuleCard modEnvCard   { "MOD ENVELOPE" };
     ModuleCard utilCard     { "ROUTING" };
     ModuleCard ampEnvCard   { "AMP ENVELOPE" };
     ModuleCard filterCard   { "FILTER" };
-    ModuleCard fxCard       { "FX" };
+    ModuleCard modCard      { "MOD MATRIX" };
+
+    ModuleCard chorusCard   { "CHORUS" };
+    ModuleCard delayCard    { "DELAY" };
+    ModuleCard driveCard    { "DRIVE" };
+    ModuleCard toneCard     { "TONE & WIDTH" };
+    ModuleCard eqCard       { "EQUALIZER" };
+    ModuleCard masterCard   { "MASTER" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
@@ -539,11 +567,17 @@ private:
     juce::OwnedArray<ParamKnob>   delayKnobs;
     juce::OwnedArray<ParamKnob>   masterKnobs;
     juce::OwnedArray<ParamToggle> masterToggles;
+    juce::OwnedArray<ParamKnob>   toneKnobs;
+    juce::OwnedArray<ParamKnob>   eqKnobs;
+    juce::OwnedArray<ParamToggle> eqToggles;
 
     juce::ComboBox presetBox;
     juce::ListBox presetList { "Presets", this };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },
                      savePreset { "Save" }, deletePreset { "Del" };
+
+    juce::TextButton synthTab { "SYNTH" }, fxTab { "FX" };
+    juce::ComboBox uiScaleBox;
 
     WavePreview wavePreview { processor };
     PeakMeter   peakMeter   { processor };
@@ -553,6 +587,91 @@ private:
     ParamGraph filterGraph { processor, ParamGraph::filterCurve };
     ParamGraph lfoGraph    { processor, ParamGraph::lfoWave };
     ParamGraph routingGraph{ processor, ParamGraph::routing };
+
+    //== Live 3-band EQ curve =================================================
+    struct EqCurve : public juce::Component, private juce::Timer
+    {
+        explicit EqCurve (FMSynthAudioProcessor& p) : proc (p) { startTimerHz (15); }
+
+        float param (const char* id, float fallback) const
+        {
+            if (auto* p = proc.apvts.getRawParameterValue (id))
+                return p->load();
+
+            return fallback;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto b = getLocalBounds().toFloat();
+
+            g.setColour (smoove::ui::Palette::bgDeep);
+            g.fillRoundedRectangle (b, 3.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+
+            if (b.getWidth() < 24.0f || b.getHeight() < 16.0f)
+                return;
+
+            auto inner = b.reduced (7.0f, 5.0f);
+
+            // +-18 dB grid at 6 dB steps, with 0 dB brighter.
+            for (int dB = -18; dB <= 18; dB += 6)
+            {
+                const float y = inner.getCentreY() - (float) dB / 18.0f * inner.getHeight() * 0.5f;
+
+                g.setColour (dB == 0 ? smoove::ui::Palette::borderStrong
+                                      : smoove::ui::Palette::borderSubtle.withAlpha (0.4f));
+                g.drawHorizontalLine (juce::roundToInt (y), inner.getX(), inner.getRight());
+            }
+
+            const double rate = 44100.0;
+            const auto low  = smoove::dsp::Biquad::lowShelf (rate, param ("eq_low_freq", 120.0f),
+                                                             param ("eq_low_gain", 1.5f));
+            const auto mid  = smoove::dsp::Biquad::peak (rate, param ("eq_mid_freq", 1200.0f),
+                                                         param ("eq_mid_q", 1.0f),
+                                                         param ("eq_mid_gain", -1.0f));
+            const auto high = smoove::dsp::Biquad::highShelf (rate, param ("eq_high_freq", 8000.0f),
+                                                               param ("eq_high_gain", 2.0f));
+
+            juce::Path path;
+            const int steps = 110;
+
+            for (int i = 0; i < steps; ++i)
+            {
+                const float t = (float) i / (float) (steps - 1);
+                const double f = 20.0 * std::pow (1000.0, (double) t);
+                const float totalDb = low.magnitudeDb (rate, f)
+                                        + mid.magnitudeDb (rate, f)
+                                        + high.magnitudeDb (rate, f);
+
+                const float x = inner.getX() + inner.getWidth() * t;
+                const float y = inner.getCentreY()
+                                    - juce::jlimit (-1.0f, 1.0f, totalDb / 18.0f)
+                                        * inner.getHeight() * 0.5f;
+
+                if (i == 0)
+                    path.startNewSubPath (x, y);
+                else
+                    path.lineTo (x, y);
+            }
+
+            const bool bypassed = param ("eq_bypass", 0.0f) > 0.5f;
+
+            g.setColour (smoove::ui::Palette::accentTeal.withAlpha (bypassed ? 0.28f : 0.25f));
+            g.strokePath (path, juce::PathStrokeType (3.0f));
+
+            g.setColour (smoove::ui::Palette::accentTeal.withAlpha (bypassed ? 0.35f : 1.0f));
+            g.strokePath (path, juce::PathStrokeType (1.6f));
+        }
+
+    private:
+        void timerCallback() override  { repaint(); }
+
+        FMSynthAudioProcessor& proc;
+    };
+
+    EqCurve eqCurve { processor };
 
     PitchWheel pitchWheel;
     juce::Slider modWheel;

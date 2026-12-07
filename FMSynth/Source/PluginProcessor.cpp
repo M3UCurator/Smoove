@@ -122,9 +122,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
     addFloat  ("delay_mix", "Delay Mix", makeRange (0.0f, 1.0f), 0.0f);
 
     //== Master ===============================================================
-    addFloat ("master_drive", "Drive", makeRange (0.0f, 1.0f), 0.0f);
-    addBool  ("master_clip", "Clip", false);
-    addFloat ("master_gain", "Gain", makeRange (-24.0f, 12.0f), -3.0f, "dB");
+        addFloat  ("master_drive", "Drive", makeRange (0.0f, 1.0f), 0.0f);
+    addBool   ("master_clip", "Clip", false);
+    addFloat  ("master_gain", "Gain", makeRange (-24.0f, 12.0f), -3.0f, "dB");
+
+    //== Master tone / stereo width ==========================================
+    addFloat ("master_tone", "Tone", makeRange (-1.0f, 1.0f), 0.0f);
+    addFloat ("master_width", "Width", makeRange (0.0f, 2.0f), 1.0f);
+
+    //== 3-band parametric EQ ================================================
+    addBool  ("eq_bypass", "EQ Bypass", false);
+    addFloat ("eq_low_freq",  "Low Freq",  makeRange (20.0f, 1000.0f, 120.0f), 120.0f);
+    addFloat ("eq_low_gain",  "Low Gain",  makeRange (-18.0f, 18.0f), 1.5f, "dB");
+    addFloat ("eq_mid_freq",  "Mid Freq",  makeRange (100.0f, 8000.0f, 1200.0f), 1200.0f);
+    addFloat ("eq_mid_gain",  "Mid Gain",  makeRange (-18.0f, 18.0f), -1.0f, "dB");
+    addFloat ("eq_mid_q",     "Mid Q",     makeRange (0.1f, 4.0f, 1.0f), 1.0f);
+    addFloat ("eq_high_freq", "High Freq", makeRange (1000.0f, 16000.0f, 8000.0f), 8000.0f);
+    addFloat ("eq_high_gain", "High Gain", makeRange (-18.0f, 18.0f), 2.0f, "dB");
+    addFloat ("eq_mix",       "EQ Mix",    makeRange (0.0f, 1.0f), 1.0f);
 
     return layout;
 }
@@ -170,6 +185,17 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     masterGainSmoothed.reset (sampleRate, 0.02);
     masterDriveSmoothed.reset (sampleRate, 0.02);
+
+    // ~800 Hz split for the tilt tone control.
+    toneCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 800.0f / (float) sampleRate);
+    toneL = toneR = 0.0f;
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        eqLow[ch].reset();
+        eqMid[ch].reset();
+        eqHigh[ch].reset();
+    }
     delayMixSmoothed.reset (sampleRate, 0.02);
     delayFeedbackSmoothed.reset (sampleRate, 0.02);
     delayTimeSmoothed.reset (sampleRate, 0.05);
@@ -356,14 +382,80 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const auto* srcL = synthBuffer.getReadPointer (0);
     const auto* srcR = synthBuffer.getReadPointer (1);
 
+    const float tone  = apvts.getRawParameterValue ("master_tone")->load();
+    const float width = apvts.getRawParameterValue ("master_width")->load();
+
+    //== 3-band EQ coefficients (block rate, no allocation) ==================
+    const bool  eqActive = apvts.getRawParameterValue ("eq_bypass")->load() < 0.5f;
+    const float eqMix    = apvts.getRawParameterValue ("eq_mix")->load();
+
+    if (eqActive)
+    {
+        const double eqRate = getSampleRate() > 0.0 ? getSampleRate() : 44100.0;
+
+        const auto low  = smoove::dsp::Biquad::lowShelf (eqRate,
+                              apvts.getRawParameterValue ("eq_low_freq")->load(),
+                              apvts.getRawParameterValue ("eq_low_gain")->load());
+        const auto mid  = smoove::dsp::Biquad::peak (eqRate,
+                              apvts.getRawParameterValue ("eq_mid_freq")->load(),
+                              apvts.getRawParameterValue ("eq_mid_q")->load(),
+                              apvts.getRawParameterValue ("eq_mid_gain")->load());
+        const auto high = smoove::dsp::Biquad::highShelf (eqRate,
+                              apvts.getRawParameterValue ("eq_high_freq")->load(),
+                              apvts.getRawParameterValue ("eq_high_gain")->load());
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            eqLow[ch].setCoefficients (low);
+            eqMid[ch].setCoefficients (mid);
+            eqHigh[ch].setCoefficients (high);
+        }
+    }
+    else
+    {
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            eqLow[ch].reset();
+            eqMid[ch].reset();
+            eqHigh[ch].reset();
+        }
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float driveAmount = masterDriveSmoothed.getNextValue();
         const float gain = masterGainSmoothed.getNextValue();
 
+        float l = srcL[i];
+        float r = srcR[i];
+
+        //== 3-band EQ =======================================================
+        if (eqActive)
+        {
+            const float wetL = eqHigh[0].process (eqMid[0].process (eqLow[0].process (l)));
+            const float wetR = eqHigh[1].process (eqMid[1].process (eqLow[1].process (r)));
+
+            l += (wetL - l) * eqMix;
+            r += (wetR - r) * eqMix;
+        }
+
+        //== Stereo width (M/S) then tilt tone ================================
+
+        const float mid  = (l + r) * 0.5f;
+        const float side = (l - r) * 0.5f * width;
+
+        l = mid + side;
+        r = mid - side;
+
+        toneL += (l - toneL) * toneCoeff;
+        toneR += (r - toneR) * toneCoeff;
+
+        l = toneL * (1.0f - tone) + (l - toneL) * (1.0f + tone);
+        r = toneR * (1.0f - tone) + (r - toneR) * (1.0f + tone);
+
         for (int ch = 0; ch < 2; ++ch)
         {
-            float sample = ch == 0 ? srcL[i] : srcR[i];
+            float sample = ch == 0 ? l : r;
 
             if (driveAmount > 0.0001f)
                 sample = std::tanh (sample * (1.0f + driveAmount * 6.0f)) / (1.0f + driveAmount * 2.0f);

@@ -5,6 +5,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "PresetManager.h"
+#include "SmooveEq.h"
 #include "SynthVoice.h"
 
 //==============================================================================
@@ -84,6 +85,13 @@ private:
 
     float delayDampingCoeff = 0.0f;
     float dampedL = 0.0f, dampedR = 0.0f;
+
+    // Master tilt tone state.
+    float toneCoeff = 0.0f;
+    float toneL = 0.0f, toneR = 0.0f;
+
+    // 3-band master EQ, one set of filters per channel.
+    smoove::dsp::Biquad eqLow[2], eqMid[2], eqHigh[2];
 
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];

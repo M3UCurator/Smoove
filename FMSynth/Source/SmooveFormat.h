@@ -43,6 +43,15 @@ struct ValueFormat
         if (paramId == "filter_cutoff")
             return Kind::cutoff;
 
+        if (paramId.startsWith ("eq_") && paramId.endsWith ("_freq"))
+            return Kind::cutoff;
+
+        if (paramId.startsWith ("eq_") && paramId.endsWith ("_gain"))
+            return Kind::decibels;
+
+        if (paramId == "eq_mid_q")
+            return Kind::ratio;
+
         if (paramId == "lfo_rate" || paramId == "chorus_rate")
             return Kind::rate;
 
