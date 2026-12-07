@@ -9,6 +9,17 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+# Byte-reproducible binaries. Without /Brepro the linker stamps the build time
+# into the PE header (and the compiler stamps its objects), so two builds of
+# the same source differed by a handful of bytes and the CI dist commit
+# churned on every run. BuildStamp.h pins the __DATE__/__TIME__ strings JUCE
+# records, and is force-included because /D does not override them.
+if(MSVC)
+    add_compile_options(/Brepro)
+    add_link_options(/Brepro)
+    add_compile_options("/FI${CMAKE_CURRENT_SOURCE_DIR}/Source/BuildStamp.h")
+endif()
+
 option(FMSYNTH_COPY_PLUGIN_AFTER_BUILD
     "Copy the built plug-in into the system plug-in folder after building" ON)
 
@@ -55,6 +66,7 @@ target_sources(FMSynth
         Source/SynthVoice.h
         Source/PresetManager.cpp
         Source/PresetManager.h
+        Source/BuildStamp.h
         Source/SmooveEq.h
         Source/SmooveFormat.h
         Source/SmooveLayout.h
