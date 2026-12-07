@@ -62,13 +62,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
     }
 
     //== FM matrix ============================================================
-    addFloat ("fm_2to1", "FM 2 > 1", makeRange (0.0f, 1.0f), 0.3f);
-    addFloat ("fm_3to2", "FM 3 > 2", makeRange (0.0f, 1.0f), 0.2f);
+    addFloat ("fm_2to1", "FM 2 > 1", makeRange (0.0f, 1.0f), 0.0f);
+    addFloat ("fm_3to2", "FM 3 > 2", makeRange (0.0f, 1.0f), 0.0f);
     addFloat ("fm_3to1", "FM 3 > 1", makeRange (0.0f, 1.0f), 0.0f);
-    addFloat ("fm_env_depth", "FM Env Depth", makeRange (0.0f, 1.0f), 0.5f);
+    addFloat ("fm_env_depth", "FM Env Depth", makeRange (0.0f, 1.0f), 0.0f);
 
     //== Unison ===============================================================
-    layout.add (std::make_unique<juce::AudioParameterInt> (pid ("unison_voices"), "Unison Voices", 1, 8, 1));
+    layout.add (std::make_unique<juce::AudioParameterInt> (pid ("unison_voices"), "Unison Voices", 0, 8, 1));
     addFloat ("unison_detune", "Unison Detune", makeRange (0.0f, 50.0f), 12.0f, "ct");
     addFloat ("unison_spread", "Unison Spread", makeRange (0.0f, 1.0f), 0.5f);
 
@@ -291,12 +291,14 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         const float rate   = param ("chorusRate");
         const float depth  = param ("chorusDepth");
         const float mix    = param ("chorusMix");
-        const int   voices = juce::jlimit (2, 4, (int) param ("chorusVoices") + 2);
+        // 0 = Off, 1 = 2 voices, 2 = 3 voices, 3 = 4 voices.
+        const int voicesIndex = juce::jlimit (0, 3, (int) param ("chorusVoices"));
+        const int   voices = (voicesIndex == 0) ? 0 : (voicesIndex + 1);
         const float spread = param ("chorusSpread");
-        const float feedback = param ("chorusFeedback");
+        const float feedback = juce::jlimit (0.0f, 0.5f, param ("chorusFeedback"));
         const float lowCut = param ("chorusLowCut");
 
-        if (mix > 0.0001f)
+        if (voices > 0 && mix > 0.0001f)
         {
             chorusHpCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * lowCut / (float) sr);
 
@@ -338,8 +340,8 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 wetL -= chorusHpState[0];
                 wetR -= chorusHpState[1];
 
-                chorusLine[0].pushSample (0, left[i] + wetL * feedback);
-                chorusLine[1].pushSample (1, right[i] + wetR * feedback);
+                chorusLine[0].pushSample (0, left[i] + std::tanh (wetL * feedback));
+                chorusLine[1].pushSample (1, right[i] + std::tanh (wetR * feedback));
 
                 left[i]  += (wetL - left[i])  * mix;
                 right[i] += (wetR - right[i]) * mix;
@@ -355,6 +357,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         const float damping  = param ("delayDamping");
         const bool  pingPong = param ("delayPingPong") > 0.5f;
         const float width    = param ("delayWidth");
+        const bool  bypass   = param ("delayBypass") > 0.5f;
 
         // "1/1", "1/2", "1/4", "1/4D", "1/8", "1/8D", "1/8T", "1/16" in beats.
         static const float divisionBeats[] = { 4.0f, 2.0f, 1.0f, 1.5f, 0.5f, 0.75f, 1.0f / 3.0f, 0.25f };
@@ -366,12 +369,12 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         delayTimeSmoothed.setTargetValue (
             juce::jlimit (1.0f, (float) sr * 2.4f, delaySeconds * (float) sr));
         delayMixSmoothed.setTargetValue (delayMix);
-        delayFeedbackSmoothed.setTargetValue (feedback);
+        delayFeedbackSmoothed.setTargetValue (juce::jlimit (0.0f, 0.7f, feedback));
 
         const float dampCutoff = 18000.0f * std::pow (0.015f, damping);
         delayDampingCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * dampCutoff / (float) sr);
 
-        if (delayMix > 0.0001f || delayMixSmoothed.isSmoothing())
+        if (! bypass && (delayMix > 0.0001f || delayMixSmoothed.isSmoothing()))
         {
             auto* left  = synthBuffer.getWritePointer (0);
             auto* right = synthBuffer.getWritePointer (1);
@@ -395,13 +398,13 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 {
                     // Each tap feeds the other side, so the repeats bounce.
                     const float in = (inL + inR) * 0.5f;
-                    delayLine.pushSample (0, in + dampedR * fb);
-                    delayLine.pushSample (1, dampedL * fb);
+                    delayLine.pushSample (0, in + std::tanh (dampedR * fb));
+                    delayLine.pushSample (1, std::tanh (dampedL * fb));
                 }
                 else
                 {
-                    delayLine.pushSample (0, inL + dampedL * fb);
-                    delayLine.pushSample (1, inR + dampedR * fb);
+                    delayLine.pushSample (0, inL + std::tanh (dampedL * fb));
+                    delayLine.pushSample (1, inR + std::tanh (dampedR * fb));
                 }
 
                 const float midWet  = (dampedL + dampedR) * 0.5f;
@@ -418,14 +421,15 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
 
     //== Saturation stage coefficients =======================================
-    const int   satType     = juce::jlimit (0, 2, (int) param ("satType"));
+    // 0 = Off, 1 = Soft Tube, 2 = Warm Tape, 3 = Hard Clip.
+    const int   satType     = juce::jlimit (0, 3, (int) param ("satType"));
     const float satDrive    = param ("satDrive");
     const float satTone     = param ("satTone");
     const float satBias     = param ("satBias");
     const int   postFilter  = juce::jlimit (0, 3, (int) param ("satPostFilter"));
-    const float satPreGain  = 1.0f + satDrive * 11.0f;
+    const float satPreGain  = 1.0f + satDrive * 6.0f;
     const float satBiasAmt  = satBias * satDrive;
-    const bool  satActive   = satDrive > 0.0005f;
+    const bool  satActive   = satType > 0 && satDrive > 0.0005f;
 
     satDcCoeff   = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 12.0f / (float) sr);
     satToneCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 1200.0f / (float) sr);
@@ -504,12 +508,12 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             float sl = l * satPreGain + satBiasAmt;
             float sr2 = r * satPreGain + satBiasAmt;
 
-            if (satType == 0)
+            if (satType == 1)
             {
                 sl  = std::tanh (sl * 1.4f);
                 sr2 = std::tanh (sr2 * 1.4f);
             }
-            else if (satType == 1)
+            else if (satType == 2)
             {
                 sl  = sl  / (1.0f + std::abs (sl));
                 sr2 = sr2 / (1.0f + std::abs (sr2));
@@ -580,9 +584,14 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         if (clipOn)
         {
-            mixL = juce::jlimit (-ceilingLin, ceilingLin, mixL);
-            mixR = juce::jlimit (-ceilingLin, ceilingLin, mixR);
+            // Soft clip instead of a hard wall, to avoid the harsh edge.
+            mixL = std::tanh (mixL / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
+            mixR = std::tanh (mixR / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
         }
+
+        // Final safety soft clip so nothing downstream ever clips hard.
+        mixL = std::tanh (mixL);
+        mixR = std::tanh (mixR);
 
         // Master dry/wet, so the limiter can be blended in.
         mixL = dryL + (mixL - dryL) * mix;

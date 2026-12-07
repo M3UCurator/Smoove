@@ -22,7 +22,7 @@ namespace
                 { "osc1_wave", 0 }, { "osc1_ratio", 1.0f }, { "osc1_fine", 0.0f }, { "osc1_level", 1.0f },
                 { "osc2_wave", 0 }, { "osc2_ratio", 2.0f }, { "osc2_fine", 0.0f }, { "osc2_level", 0.0f },
                 { "osc3_wave", 0 }, { "osc3_ratio", 3.0f }, { "osc3_fine", 0.0f }, { "osc3_level", 0.0f },
-                { "fm_2to1", 0.3f }, { "fm_3to2", 0.2f }, { "fm_3to1", 0.0f }, { "fm_env_depth", 0.5f },
+                { "fm_2to1", 0.0f }, { "fm_3to2", 0.0f }, { "fm_3to1", 0.0f }, { "fm_env_depth", 0.0f },
                 { "unison_voices", 1 }, { "unison_detune", 12.0f }, { "unison_spread", 0.5f },
                 { "filter_type", 0 }, { "filter_cutoff", 8000.0f }, { "filter_res", 0.15f }, { "filter_env_amt", 0.0f },
                 { "lfo_wave", 0 }, { "lfo_sync", 0 }, { "lfo_retrig", 1 }, { "lfo_rate", 5.0f }, { "lfo_div", 2 },
@@ -30,7 +30,7 @@ namespace
                 { "amp_attack", 0.005f }, { "amp_decay", 0.4f }, { "amp_sustain", 0.8f }, { "amp_release", 0.3f },
                 { "mod_attack", 0.001f }, { "mod_decay", 0.25f }, { "mod_sustain", 0.0f }, { "mod_release", 0.3f },
                 { "vel_sens", 40.0f }, { "voice_mode", 0 }, { "glide_time", 80.0f }, { "glide_legato", 1 },
-                { "chorusRate", 0.6f }, { "chorusDepth", 0.35f }, { "chorusMix", 0.0f },
+                { "chorusRate", 0.0f }, { "chorusDepth", 0.0f }, { "chorusMix", 0.0f },
                 { "delaySync", 0 }, { "delayTime", 0.350f }, { "delayDiv", 2 }, { "delayFeedback", 0.35f },
                 { "delayDamping", 0.4f }, { "delayMix", 0.0f },
                 { "satDrive", 0.0f }, { "masterClip", 0 }, { "masterGain", -3.0f }

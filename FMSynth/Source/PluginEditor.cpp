@@ -138,6 +138,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     addToggle ("delaySync",      "SYNC",     delayToggles, delayCard);
     addToggle ("delayPingPong",  "PINGPONG", delayToggles, delayCard);
+    addToggle ("delayBypass",    "BYPASS",   delayToggles, delayCard);
     addChoice ("delayDiv",       "DIV",      delayChoices, delayCard, true);
     addKnob   ("delayTime",      "TIME",     delayKnobs, delayCard);
     addKnob   ("delayFeedback",  "FDBK",     delayKnobs, delayCard);
@@ -793,9 +794,9 @@ void FMSynthAudioProcessorEditor::resized()
             auto inner = delayCard.getContentBounds();
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
-            delayToggles[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 3).reduced (1, 0));
-            delayToggles[1]->setBounds (strip.removeFromLeft (
-                juce::roundToInt (strip.getWidth() * 0.55f)).reduced (1, 0));
+            delayToggles[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 4).reduced (1, 0));
+            delayToggles[1]->setBounds (strip.removeFromLeft (strip.getWidth() / 3).reduced (1, 0));
+            delayToggles[2]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (1, 0));
             delayChoices[0]->setBounds (strip.reduced (1, 0));
             inner.removeFromTop (4);
 
