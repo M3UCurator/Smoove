@@ -99,9 +99,9 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     //== Filter ==============================================================
     addChoice ("filter_type", "TYPE", filterType, filterCard, true);
-    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard, false, true);
-    addKnob   ("filter_res", "RES", filterKnobs, filterCard, false, true);
-    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard, false, true);
+    addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard);
+    addKnob   ("filter_res", "RES", filterKnobs, filterCard);
+    addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard);
 
     //== LFO =================================================================
     addChoice ("lfo_wave", "WAVE", lfoChoices, lfoCard, true);
