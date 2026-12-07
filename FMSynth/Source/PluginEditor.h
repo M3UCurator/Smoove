@@ -528,6 +528,8 @@ private:
     juce::OwnedArray<ParamChoice> lfoChoices;
     juce::OwnedArray<ParamToggle> lfoToggles;
     juce::OwnedArray<ParamKnob>   lfoKnobs;
+    juce::OwnedArray<ParamChoice> modMatrixChoices;
+    juce::OwnedArray<ParamKnob>   modMatrixKnobs;
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
     juce::OwnedArray<ParamChoice> unisonChoice;
     juce::OwnedArray<ParamKnob>   macroKnobs;

@@ -136,9 +136,12 @@ private:
         std::atomic<float>* modRelease   { nullptr };
         std::atomic<float>* velSens      { nullptr };
         std::atomic<float>* glideTime    { nullptr };
+        std::atomic<float>* modDest      { nullptr };
+        std::atomic<float>* modDestAmt   { nullptr };
     };
 
     void resetFilters();
+    void randomiseOscPhases();
     void updateEnvelopeParameters();
     void computeGlideCoefficient();
     float nextLfoSample() noexcept;

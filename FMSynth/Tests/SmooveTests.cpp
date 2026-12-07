@@ -67,6 +67,7 @@ int main()
     check (Format::kindForParameter ("osc2_fine") == Kind::cents, "kind fine");
     check (Format::kindForParameter ("master_gain") == Kind::decibels, "kind gain");
     check (Format::kindForParameter ("osc1_level") == Kind::percent, "kind level");
+    check (Format::kindForParameter ("mod_dest_amt") == Kind::percent, "kind mod amount");
 
     //== Band-limited oscillator helpers =====================================
     const float dt = 0.01f;

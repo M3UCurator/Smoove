@@ -87,6 +87,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
     addFloat  ("lfo_pitch_amt", "LFO > Pitch", makeRange (0.0f, 1.0f), 0.0f);
     addFloat  ("lfo_fm_amt", "LFO > FM", makeRange (0.0f, 1.0f), 0.0f);
 
+    //== Modulation matrix: the mod envelope picks one extra destination ======
+    addChoice ("mod_dest", "Mod Env Destination",
+               { "Filter Cutoff", "Resonance", "Pitch", "FM Depth" }, 0);
+    addFloat  ("mod_dest_amt", "Mod Env Amount", makeRange (-1.0f, 1.0f), 0.0f);
+
     //== Envelopes ============================================================
     addFloat ("amp_attack",  "Amp Attack",  makeRange (0.001f, 10.0f, 0.4f), 0.005f, "s");
     addFloat ("amp_decay",   "Amp Decay",   makeRange (0.001f, 10.0f, 0.4f), 0.4f, "s");
@@ -323,8 +328,12 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             dampedR += (wetR - dampedR) * delayDampingCoeff;
 
             const float fb = delayFeedbackSmoothed.getNextValue();
-            delayLine.pushSample (0, inL + dampedL * fb);
-            delayLine.pushSample (1, inR + dampedR * fb);
+
+            // Ping-pong: each tap feeds the opposite side, so repeats bounce
+            // left/right instead of stacking in the middle.
+            const float in = (inL + inR) * 0.5f;
+            delayLine.pushSample (0, in + dampedR * fb);
+            delayLine.pushSample (1, dampedL * fb);
 
             const float mix = delayMixSmoothed.getNextValue();
             left[i]  = inL * (1.0f - mix) + dampedL * mix;
@@ -360,7 +369,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 sample = std::tanh (sample * (1.0f + driveAmount * 6.0f)) / (1.0f + driveAmount * 2.0f);
 
             if (clipOn)
-                sample = juce::jlimit (-1.0f, 1.0f, sample);
+                sample = std::tanh (sample);
 
             sample *= gain;
 

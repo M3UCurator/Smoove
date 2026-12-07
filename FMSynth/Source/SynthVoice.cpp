@@ -55,6 +55,8 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     params.modRelease   = p ("mod_release");
     params.velSens      = p ("vel_sens");
     params.glideTime    = p ("glide_time");
+    params.modDest      = p ("mod_dest");
+    params.modDestAmt   = p ("mod_dest_amt");
 }
 
 void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
@@ -87,6 +89,15 @@ void SynthVoice::resetFilters()
 {
     filterStage1.reset();
     filterStage2.reset();
+}
+
+void SynthVoice::randomiseOscPhases()
+{
+    // Decorrelated phases stop stacked unison voices from adding up as one
+    // loud, phase-coherent copy of the same oscillator.
+    for (int osc = 0; osc < 3; ++osc)
+        for (int u = 0; u < maxUnison; ++u)
+            oscPhase[osc][u] = random.nextFloat();
 }
 
 void SynthVoice::updateEnvelopeParameters()
@@ -148,6 +159,7 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     ampEnv.noteOn();
     modEnv.noteOn();
     resetFilters();
+    randomiseOscPhases();
 
     if (params.lfoRetrig->load() > 0.5f)
     {
@@ -201,6 +213,7 @@ void SynthVoice::legatoTo (int newNote, float velocity, bool retrigger, bool gli
         ampEnv.noteOn();
         modEnv.noteOn();
         resetFilters();
+        randomiseOscPhases();
     }
 }
 
@@ -286,8 +299,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const bool  lp24       = filterTypeIndex == 1;
     const float cutoffBase = params.filterCutoff->load();
     const float resonance  = juce::jlimit (0.0f, 0.98f, params.filterRes->load());
-    const float filterEnvAmt   = params.filterEnvAmt->load();
+
+    // Soft playing also opens the filter less, which makes velocity expressive.
+    const float velEnvScale = 1.0f + (noteVelocity - 1.0f) * (params.velSens->load() * 0.01f);
+    const float filterEnvAmt   = params.filterEnvAmt->load() * velEnvScale;
     const float lfoFilterAmt   = params.lfoFilterAmt->load();
+    const int   modDestIndex   = juce::jlimit (0, 3, (int) params.modDest->load());
+    const float modDestAmt     = params.modDestAmt->load();
     const float filterMaxHz    = (float) juce::jmin (sampleRate * 0.45, 20000.0);
 
     {
@@ -318,10 +336,6 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const float lfoFmAmt    = params.lfoFmAmt->load();
 
     //== performance ==========================================================
-    const float velSens = params.velSens->load() * 0.01f;
-    juce::ignoreUnused (velSens);
-    juce::ignoreUnused (noteVelocity);
-
     const float bendSemitones = ((float) pitchWheelValue - 8192.0f) / 8192.0f * 2.0f;
     const float vibratoDepth  = lfoPitchAmt * 2.0f + modWheel * 0.5f;
 
@@ -349,13 +363,23 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
         const float modValue = modEnv.getNextSample();
         const float ampValue = ampEnv.getNextSample();
+        const float modDestValue = modDestAmt * modValue;
 
-        const double freq = currentFreq * std::exp2 ((bendSemitones + lfo * vibratoDepth) / 12.0);
+        // The mod envelope can also drive one selectable destination.
+        float modPitchSemis = 0.0f;
+        float modFmScale    = 1.0f;
+
+        if (modDestIndex == 2)
+            modPitchSemis = modDestValue * 12.0f;
+        else if (modDestIndex == 3)
+            modFmScale = juce::jmax (0.0f, 1.0f + modDestValue);
+
+        const double freq = currentFreq * std::exp2 ((bendSemitones + lfo * vibratoDepth + modPitchSemis) / 12.0);
 
         const float envDepth = 1.0f + modValue * fmEnvAmt;
-        const float idx21 = juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth);
-        const float idx32 = juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth);
-        const float idx31 = juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth);
+        const float idx21 = juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
+        const float idx32 = juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
+        const float idx31 = juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
 
         float sumL = 0.0f, sumR = 0.0f;
 
@@ -389,12 +413,22 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
         if ((i & 7) == 0)
         {
+            const float modCutoffOct = modDestIndex == 0 ? modDestValue * filterEnvOctaves : 0.0f;
+
             const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
                 baseCutoff * std::exp2 (filterEnvAmt * modValue * filterEnvOctaves
-                                          + lfoFilterAmt * lfo * lfoFilterOctaves));
+                                          + lfoFilterAmt * lfo * lfoFilterOctaves
+                                          + modCutoffOct));
 
             filterStage1.setCutoffFrequency (cutoff);
             filterStage2.setCutoffFrequency (cutoff);
+
+            const float res = modDestIndex == 1
+                                ? juce::jlimit (0.0f, 0.98f, resonance + modDestValue)
+                                : resonance;
+
+            filterStage1.setResonance (res);
+            filterStage2.setResonance (res);
         }
 
         float filteredL = filterStage1.processSample (0, sumL);

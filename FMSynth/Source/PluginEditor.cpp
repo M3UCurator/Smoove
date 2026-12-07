@@ -88,6 +88,10 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob   ("lfo_pitch_amt", "> PITCH", lfoKnobs, lfoCard);
     addKnob   ("lfo_fm_amt", "> FM", lfoKnobs, lfoCard);
 
+    //== Modulation matrix ==================================================
+    addChoice ("mod_dest", "MOD ENV TO", modMatrixChoices, utilCard, true);
+    addKnob   ("mod_dest_amt", "AMOUNT", modMatrixKnobs, utilCard);
+
     //== Envelopes ===========================================================
     addKnob ("amp_attack", "ATTACK", ampKnobs, ampEnvCard);
     addKnob ("amp_decay", "DECAY", ampKnobs, ampEnvCard);
@@ -548,7 +552,18 @@ void FMSynthAudioProcessorEditor::resized()
     }
 
     //== Routing & matrix ====================================================
-    routingGraph.setBounds (utilCard.getContentBounds());
+    {
+        auto inner = utilCard.getContentBounds();
+        auto row = inner.removeFromTop (juce::jlimit (52, 72,
+                                                      juce::roundToInt (inner.getHeight() * 0.38f)));
+
+        modMatrixChoices[0]->setBounds (row.removeFromLeft (
+            juce::jmax (92, juce::roundToInt (row.getWidth() * 0.58f))));
+        row.removeFromLeft (4);
+        modMatrixKnobs[0]->setBounds (row.reduced (1, 0));
+
+        routingGraph.setBounds (inner.reduced (2, 4));
+    }
 
     //== Amp envelope ========================================================
     {
