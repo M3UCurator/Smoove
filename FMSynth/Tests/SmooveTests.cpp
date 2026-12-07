@@ -66,7 +66,11 @@ int main()
     check (Format::kindForParameter ("filter_cutoff") == Kind::cutoff, "kind cutoff");
     check (Format::kindForParameter ("amp_attack") == Kind::seconds, "kind attack");
     check (Format::kindForParameter ("osc2_fine") == Kind::cents, "kind fine");
-    check (Format::kindForParameter ("master_gain") == Kind::decibels, "kind gain");
+    check (Format::kindForParameter ("masterGain") == Kind::decibels, "kind gain");
+    check (Format::kindForParameter ("eqHighGain") == Kind::decibels, "kind eq gain");
+    check (Format::kindForParameter ("eqLowFreq") == Kind::cutoff, "kind eq freq");
+    check (Format::kindForParameter ("delayTime") == Kind::seconds, "kind delay time");
+    check (Format::kindForParameter ("chorusRate") == Kind::rate, "kind chorus rate");
     check (Format::kindForParameter ("osc1_level") == Kind::percent, "kind level");
     check (Format::kindForParameter ("mod_dest_amt") == Kind::percent, "kind mod amount");
 

@@ -74,11 +74,27 @@ private:
     juce::AudioBuffer<float> synthBuffer;
 
     //== Post-synth FX ========================================================
-    juce::dsp::Chorus<float> chorus;
+    // Multi-voice chorus: one modulated delay line per channel, several taps.
+    using ChorusLine = juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear>;
+    ChorusLine chorusLine[2] { ChorusLine (9600), ChorusLine (9600) };
+    float chorusPhase = 0.0f;
+    float chorusHpCoeff = 0.0f;
+    float chorusHpState[2] { 0.0f, 0.0f };
+
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine { 192000 };
 
+    // Saturation stage state (bias DC block, tilt tone, post low-pass).
+    float satDcCoeff = 0.0f, satToneCoeff = 0.0f, satPostCoeff = 0.0f;
+    float satDc[2] { 0.0f, 0.0f };
+    float satToneState[2] { 0.0f, 0.0f };
+    float satPostState[2] { 0.0f, 0.0f };
+
+    // Limiter.
+    float limiterGain = 1.0f;
+
     juce::SmoothedValue<float> masterGainSmoothed;
-    juce::SmoothedValue<float> masterDriveSmoothed;
+    juce::SmoothedValue<float> masterMixSmoothed;
+    juce::SmoothedValue<float> satMixSmoothed;
     juce::SmoothedValue<float> delayMixSmoothed;
     juce::SmoothedValue<float> delayFeedbackSmoothed;
     juce::SmoothedValue<float> delayTimeSmoothed;

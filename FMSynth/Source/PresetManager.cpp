@@ -30,10 +30,10 @@ namespace
                 { "amp_attack", 0.005f }, { "amp_decay", 0.4f }, { "amp_sustain", 0.8f }, { "amp_release", 0.3f },
                 { "mod_attack", 0.001f }, { "mod_decay", 0.25f }, { "mod_sustain", 0.0f }, { "mod_release", 0.3f },
                 { "vel_sens", 40.0f }, { "voice_mode", 0 }, { "glide_time", 80.0f }, { "glide_legato", 1 },
-                { "chorus_rate", 0.6f }, { "chorus_depth", 0.35f }, { "chorus_mix", 0.0f },
-                { "delay_sync", 0 }, { "delay_time", 350.0f }, { "delay_div", 3 }, { "delay_feedback", 0.35f },
-                { "delay_damping", 0.4f }, { "delay_mix", 0.0f },
-                { "master_drive", 0.0f }, { "master_clip", 0 }, { "master_gain", -3.0f }
+                { "chorusRate", 0.6f }, { "chorusDepth", 0.35f }, { "chorusMix", 0.0f },
+                { "delaySync", 0 }, { "delayTime", 0.350f }, { "delayDiv", 2 }, { "delayFeedback", 0.35f },
+                { "delayDamping", 0.4f }, { "delayMix", 0.0f },
+                { "satDrive", 0.0f }, { "masterClip", 0 }, { "masterGain", -3.0f }
             } },
 
             { "FM E-Piano", {
@@ -46,8 +46,8 @@ namespace
                 { "amp_attack", 0.002f }, { "amp_decay", 1.2f }, { "amp_sustain", 0.45f }, { "amp_release", 0.4f },
                 { "mod_attack", 0.001f }, { "mod_decay", 0.7f }, { "mod_sustain", 0.08f }, { "mod_release", 0.5f },
                 { "vel_sens", 55.0f },
-                { "chorus_mix", 0.12f }, { "delay_mix", 0.1f }, { "delay_time", 250.0f },
-                { "master_gain", -4.0f }
+                { "chorusMix", 0.12f }, { "delayMix", 0.1f }, { "delayTime", 0.250f },
+                { "masterGain", -4.0f }
             } },
 
             { "Glass Bells", {
@@ -59,8 +59,8 @@ namespace
                 { "amp_attack", 0.002f }, { "amp_decay", 2.5f }, { "amp_sustain", 0.0f }, { "amp_release", 1.2f },
                 { "mod_attack", 0.001f }, { "mod_decay", 1.5f }, { "mod_sustain", 0.0f }, { "mod_release", 0.8f },
                 { "vel_sens", 65.0f },
-                { "delay_sync", 1 }, { "delay_div", 1 }, { "delay_feedback", 0.4f }, { "delay_mix", 0.3f },
-                { "chorus_mix", 0.2f }, { "master_gain", -6.0f }
+                { "delaySync", 1 }, { "delayDiv", 4 }, { "delayFeedback", 0.4f }, { "delayMix", 0.3f },
+                { "chorusMix", 0.2f }, { "masterGain", -6.0f }
             } },
 
             { "Warm Analog Pad", {
@@ -74,9 +74,9 @@ namespace
                 { "amp_attack", 0.8f }, { "amp_decay", 1.5f }, { "amp_sustain", 0.8f }, { "amp_release", 1.6f },
                 { "mod_attack", 0.6f }, { "mod_decay", 1.2f }, { "mod_sustain", 0.4f }, { "mod_release", 1.4f },
                 { "vel_sens", 20.0f },
-                { "chorus_mix", 0.35f }, { "chorus_rate", 0.35f },
-                { "delay_mix", 0.15f }, { "delay_feedback", 0.3f }, { "delay_damping", 0.6f },
-                { "master_gain", -7.0f }
+                { "chorusMix", 0.35f }, { "chorusRate", 0.35f },
+                { "delayMix", 0.15f }, { "delayFeedback", 0.3f }, { "delayDamping", 0.6f },
+                { "masterGain", -7.0f }
             } },
 
             { "Poly Brass Stab", {
@@ -88,7 +88,7 @@ namespace
                 { "amp_attack", 0.01f }, { "amp_decay", 0.35f }, { "amp_sustain", 0.15f }, { "amp_release", 0.25f },
                 { "mod_attack", 0.005f }, { "mod_decay", 0.3f }, { "mod_sustain", 0.2f }, { "mod_release", 0.3f },
                 { "vel_sens", 60.0f },
-                { "master_drive", 0.2f }, { "master_gain", -6.0f }
+                { "satDrive", 0.2f }, { "masterGain", -6.0f }
             } },
 
             { "Mono Lead", {
@@ -101,8 +101,8 @@ namespace
                 { "amp_attack", 0.004f }, { "amp_decay", 0.5f }, { "amp_sustain", 0.7f }, { "amp_release", 0.2f },
                 { "vel_sens", 35.0f },
                 { "voice_mode", 1 }, { "glide_time", 60.0f }, { "glide_legato", 1 },
-                { "delay_sync", 1 }, { "delay_div", 1 }, { "delay_feedback", 0.35f }, { "delay_mix", 0.25f },
-                { "master_drive", 0.15f }, { "master_gain", -5.0f }
+                { "delaySync", 1 }, { "delayDiv", 4 }, { "delayFeedback", 0.35f }, { "delayMix", 0.25f },
+                { "satDrive", 0.15f }, { "masterGain", -5.0f }
             } },
 
             { "Detuned Supersaw", {
@@ -112,8 +112,8 @@ namespace
                 { "unison_voices", 7 }, { "unison_detune", 22.0f }, { "unison_spread", 0.9f },
                 { "filter_type", 1 }, { "filter_cutoff", 9000.0f }, { "filter_res", 0.1f },
                 { "amp_attack", 0.05f }, { "amp_decay", 1.0f }, { "amp_sustain", 0.9f }, { "amp_release", 0.6f },
-                { "chorus_mix", 0.4f }, { "chorus_rate", 0.5f }, { "chorus_depth", 0.5f },
-                { "master_gain", -9.0f }
+                { "chorusMix", 0.4f }, { "chorusRate", 0.5f }, { "chorusDepth", 0.5f },
+                { "masterGain", -9.0f }
             } },
 
             { "Rubber Bass", {
@@ -126,7 +126,7 @@ namespace
                 { "mod_attack", 0.001f }, { "mod_decay", 0.3f }, { "mod_sustain", 0.1f }, { "mod_release", 0.2f },
                 { "vel_sens", 45.0f },
                 { "voice_mode", 1 }, { "glide_time", 40.0f },
-                { "master_drive", 0.25f }, { "master_gain", -4.0f }
+                { "satDrive", 0.25f }, { "masterGain", -4.0f }
             } }
         };
 

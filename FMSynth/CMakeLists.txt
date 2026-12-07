@@ -67,6 +67,7 @@ target_sources(FMSynth
         Source/PresetManager.cpp
         Source/PresetManager.h
         Source/BuildStamp.h
+        Source/FxParameters.h
         Source/SmooveEq.h
         Source/SmooveFormat.h
         Source/SmooveLayout.h

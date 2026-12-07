@@ -552,10 +552,9 @@ private:
 
     ModuleCard chorusCard   { "CHORUS" };
     ModuleCard delayCard    { "DELAY" };
-    ModuleCard driveCard    { "DRIVE" };
-    ModuleCard toneCard     { "TONE & WIDTH" };
+    ModuleCard driveCard    { "SATURATION" };
     ModuleCard eqCard       { "EQUALIZER" };
-    ModuleCard masterCard   { "MASTER" };
+    ModuleCard masterCard   { "MASTER OUTPUT" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
@@ -570,13 +569,15 @@ private:
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
     juce::OwnedArray<ParamChoice> unisonChoice;
     juce::OwnedArray<ParamKnob>   macroKnobs;
+    juce::OwnedArray<ParamChoice> chorusChoices;
     juce::OwnedArray<ParamKnob>   chorusKnobs;
     juce::OwnedArray<ParamToggle> delayToggles;
     juce::OwnedArray<ParamChoice> delayChoices;
     juce::OwnedArray<ParamKnob>   delayKnobs;
+    juce::OwnedArray<ParamChoice> satChoices;
+    juce::OwnedArray<ParamKnob>   satKnobs;
     juce::OwnedArray<ParamKnob>   masterKnobs;
     juce::OwnedArray<ParamToggle> masterToggles;
-    juce::OwnedArray<ParamKnob>   toneKnobs;
     juce::OwnedArray<ParamKnob>   eqKnobs;
     juce::OwnedArray<ParamToggle> eqToggles;
 
@@ -624,10 +625,10 @@ private:
 
             auto inner = b.reduced (7.0f, 5.0f);
 
-            // +-18 dB grid at 6 dB steps, with 0 dB brighter.
-            for (int dB = -18; dB <= 18; dB += 6)
+            // +-12 dB grid at 4 dB steps, with 0 dB brighter.
+            for (int dB = -12; dB <= 12; dB += 4)
             {
-                const float y = inner.getCentreY() - (float) dB / 18.0f * inner.getHeight() * 0.5f;
+                const float y = inner.getCentreY() - (float) dB / 12.0f * inner.getHeight() * 0.5f;
 
                 g.setColour (dB == 0 ? smoove::ui::Palette::borderStrong
                                       : smoove::ui::Palette::borderSubtle.withAlpha (0.4f));
@@ -635,13 +636,13 @@ private:
             }
 
             const double rate = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 44100.0;
-            const auto low  = smoove::dsp::Biquad::lowShelf (rate, param ("eq_low_freq", 120.0f),
-                                                             param ("eq_low_gain", 1.5f));
-            const auto mid  = smoove::dsp::Biquad::peak (rate, param ("eq_mid_freq", 1200.0f),
-                                                         param ("eq_mid_q", 1.0f),
-                                                         param ("eq_mid_gain", -1.0f));
-            const auto high = smoove::dsp::Biquad::highShelf (rate, param ("eq_high_freq", 8000.0f),
-                                                               param ("eq_high_gain", 2.0f));
+            const auto low  = smoove::dsp::Biquad::lowShelf (rate, param ("eqLowFreq", 120.0f),
+                                                             param ("eqLowGain", 1.5f));
+            const auto mid  = smoove::dsp::Biquad::peak (rate, param ("eqMidFreq", 1200.0f),
+                                                         param ("eqMidQ", 1.0f),
+                                                         param ("eqMidGain", -1.0f));
+            const auto high = smoove::dsp::Biquad::highShelf (rate, param ("eqHighFreq", 8000.0f),
+                                                               param ("eqHighGain", 2.0f));
 
             juce::Path path;
             const int steps = 110;
@@ -656,7 +657,7 @@ private:
 
                 const float x = inner.getX() + inner.getWidth() * t;
                 const float y = inner.getCentreY()
-                                    - juce::jlimit (-1.0f, 1.0f, totalDb / 18.0f)
+                                    - juce::jlimit (-1.0f, 1.0f, totalDb / 12.0f)
                                         * inner.getHeight() * 0.5f;
 
                 if (i == 0)
@@ -665,7 +666,7 @@ private:
                     path.lineTo (x, y);
             }
 
-            const bool bypassed = param ("eq_bypass", 0.0f) > 0.5f;
+            const bool bypassed = param ("eqBypass", 0.0f) > 0.5f;
 
             g.setColour (smoove::ui::Palette::accentTeal.withAlpha (bypassed ? 0.28f : 0.25f));
             g.strokePath (path, juce::PathStrokeType (3.0f));

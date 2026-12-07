@@ -42,30 +42,31 @@ struct ValueFormat
         if (paramId == "filter_cutoff")
             return Kind::cutoff;
 
-        if (paramId.startsWith ("eq_") && paramId.endsWith ("_freq"))
+        if (paramId == "eqLowFreq" || paramId == "eqMidFreq" || paramId == "eqHighFreq")
             return Kind::cutoff;
 
-        if (paramId.startsWith ("eq_") && paramId.endsWith ("_gain"))
+        if (paramId == "eqLowGain" || paramId == "eqMidGain" || paramId == "eqHighGain"
+             || paramId == "masterGain" || paramId == "masterCeiling")
             return Kind::decibels;
 
-        if (paramId == "eq_mid_q")
+        if (paramId == "eqMidQ")
             return Kind::ratio;
 
-        if (paramId == "lfo_rate" || paramId == "chorus_rate")
+        if (paramId == "lfo_rate" || paramId == "chorusRate")
             return Kind::rate;
 
         if (paramId.endsWith ("_attack") || paramId.endsWith ("_decay")
              || paramId.endsWith ("_release"))
             return Kind::seconds;
 
-        if (paramId == "delay_time" || paramId == "glide_time")
+        if (paramId == "delayTime" || paramId == "masterRelease")
+            return Kind::seconds;
+
+        if (paramId == "glide_time")
             return Kind::milliseconds;
 
         if (paramId == "unison_detune")
             return Kind::cents;
-
-        if (paramId == "master_gain")
-            return Kind::decibels;
 
         if (paramId == "vel_sens")
             return Kind::percent100;
