@@ -756,18 +756,20 @@ void FMSynthAudioProcessorEditor::resized()
     }
 
     //== FX page =============================================================
+    // Column-focused layout: two columns, each stacking its FX modules, so the
+    // knobs/sliders read top-to-bottom within a column instead of a 2x2 grid.
     {
         auto fxArea = wb.centerTop.getUnion (wb.centerBottom).getUnion (wb.rightColumn);
 
-        const auto rows   = smoove::ui::splitVertical<3> (fxArea, 6);
-        const auto topRow = smoove::ui::splitHorizontal<2> (rows[0], 6);
-        const auto midRow = smoove::ui::splitHorizontal<2> (rows[1], 6);
+        const auto columns = smoove::ui::splitHorizontal<2> (fxArea, 6);
+        const auto leftCol  = smoove::ui::splitVertical<2> (columns[0], 6);
+        const auto rightCol = smoove::ui::splitVertical<3> (columns[1], 6);
 
-        chorusCard.setBounds (topRow[0]);
-        delayCard.setBounds (topRow[1]);
-        driveCard.setBounds (midRow[0]);
-        masterCard.setBounds (midRow[1]);
-        eqCard.setBounds (rows[2]);
+        chorusCard.setBounds (leftCol[0]);
+        delayCard.setBounds  (leftCol[1]);
+        driveCard.setBounds  (rightCol[0]);
+        masterCard.setBounds (rightCol[1]);
+        eqCard.setBounds     (rightCol[2]);
 
         //== Chorus ==========================================================
         {
@@ -794,15 +796,16 @@ void FMSynthAudioProcessorEditor::resized()
             auto inner = delayCard.getContentBounds();
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
-            delayToggles[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 4).reduced (1, 0));
-            delayToggles[1]->setBounds (strip.removeFromLeft (strip.getWidth() / 3).reduced (1, 0));
-            delayToggles[2]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (1, 0));
+            const int toggleW = strip.getWidth() / 4;
+            delayToggles[0]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
+            delayToggles[1]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
+            delayToggles[2]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
             delayChoices[0]->setBounds (strip.reduced (1, 0));
             inner.removeFromTop (4);
 
             const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
             const auto firstRow = smoove::ui::splitHorizontal<3> (knobRows[0], 4);
-            const auto secondRow = smoove::ui::splitHorizontal<3> (knobRows[1], 4);
+            const auto secondRow = smoove::ui::splitHorizontal<2> (knobRows[1], 4);
 
             for (int col = 0; col < 3; ++col)
                 delayKnobs[col]->setBounds (firstRow[(size_t) col].reduced (1, 0));
@@ -850,10 +853,10 @@ void FMSynthAudioProcessorEditor::resized()
         {
             auto inner = eqCard.getContentBounds();
 
-            auto curveRow = inner.removeFromTop (juce::jlimit (54, 140,
-                                                               juce::roundToInt (inner.getHeight() * 0.42f)));
+            auto curveRow = inner.removeFromTop (juce::jlimit (40, 90,
+                                                               juce::roundToInt (inner.getHeight() * 0.28f)));
             auto toggleArea = curveRow.removeFromRight (
-                juce::jlimit (56, 76, juce::roundToInt (curveRow.getWidth() * 0.08f)));
+                juce::jlimit (56, 76, juce::roundToInt (curveRow.getWidth() * 0.12f)));
 
             eqToggles[0]->setBounds (toggleArea.withSizeKeepingCentre (
                 toggleArea.getWidth(), juce::jmin (toggleArea.getHeight(), 24)));
