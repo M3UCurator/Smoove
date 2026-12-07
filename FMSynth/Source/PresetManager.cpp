@@ -30,10 +30,12 @@ namespace
                 { "amp_attack", 0.005f }, { "amp_decay", 0.4f }, { "amp_sustain", 0.8f }, { "amp_release", 0.3f },
                 { "mod_attack", 0.001f }, { "mod_decay", 0.25f }, { "mod_sustain", 0.0f }, { "mod_release", 0.3f },
                 { "vel_sens", 40.0f }, { "voice_mode", 0 }, { "glide_time", 80.0f }, { "glide_legato", 1 },
-                { "chorusRate", 0.0f }, { "chorusDepth", 0.0f }, { "chorusMix", 0.0f },
-                { "delaySync", 0 }, { "delayTime", 0.350f }, { "delayDiv", 2 }, { "delayFeedback", 0.35f },
-                { "delayDamping", 0.4f }, { "delayMix", 0.0f },
-                { "satDrive", 0.0f }, { "masterClip", 0 }, { "masterGain", -3.0f }
+                { "chorusVoices", 0 }, { "chorusRate", 0.0f }, { "chorusDepth", 0.0f }, { "chorusMix", 0.0f }, { "chorusFeedback", 0.0f },
+                { "delaySync", 0 }, { "delayTime", 0.350f }, { "delayDiv", 2 }, { "delayFeedback", 0.0f },
+                { "delayDamping", 0.4f }, { "delayMix", 0.0f }, { "delayBypass", 1 },
+                { "satType", 0 }, { "satDrive", 0.0f }, { "satMix", 1.0f },
+                { "eqBypass", 1 }, { "eqMix", 1.0f },
+                { "masterClip", 0 }, { "masterGain", -3.0f }
             } },
 
             { "FM E-Piano", {

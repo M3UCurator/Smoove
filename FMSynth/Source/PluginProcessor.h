@@ -74,9 +74,13 @@ private:
     juce::AudioBuffer<float> synthBuffer;
 
     //== Post-synth FX ========================================================
-    // Multi-voice chorus: one modulated delay line per channel, several taps.
-    using ChorusLine = juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear>;
-    ChorusLine chorusLine[2] { ChorusLine (9600), ChorusLine (9600) };
+    // Multi-voice chorus: one modulated delay line per voice per channel.
+    struct ChorusVoiceLines
+    {
+        juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> left  { 9600 };
+        juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> right { 9600 };
+    };
+    ChorusVoiceLines chorusVoices[4];
     float chorusPhase = 0.0f;
     float chorusHpCoeff = 0.0f;
     float chorusHpState[2] { 0.0f, 0.0f };

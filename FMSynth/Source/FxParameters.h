@@ -29,7 +29,7 @@ inline void addFxParameters(juce::AudioProcessorValueTreeState::ParameterLayout&
     layout.add(std::make_unique<APF>("eqHighFreq", "EQ High Freq", NR(2000.0f,16000.0f,1.0f, 0.45f), 8000.0f));
     layout.add(std::make_unique<APF>("eqHighGain", "EQ High Gain", NR(-12.0f, 12.0f,   0.1f), 0.0f));
     layout.add(std::make_unique<APF>("eqMix",      "EQ Mix",      NR(0.0f,   1.0f,    0.001f), 1.0f));
-    layout.add(std::make_unique<APB>("eqBypass",   "EQ Bypass",   false));
+    layout.add(std::make_unique<APB>("eqBypass",   "EQ Bypass",   true));
 
     // Tempo-Synced Delay
     layout.add(std::make_unique<APB>("delaySync",     "Delay Sync",     true));
@@ -40,7 +40,7 @@ inline void addFxParameters(juce::AudioProcessorValueTreeState::ParameterLayout&
     layout.add(std::make_unique<APB>("delayPingPong", "Delay PingPong", false));
     layout.add(std::make_unique<APF>("delayWidth",    "Delay Width",    NR(0.0f,  1.0f,  0.001f), 0.80f));
     layout.add(std::make_unique<APF>("delayMix",      "Delay Mix",      NR(0.0f,  1.0f,  0.001f), 0.0f));
-    layout.add(std::make_unique<APB>("delayBypass",   "Delay Bypass",   false));
+    layout.add(std::make_unique<APB>("delayBypass",   "Delay Bypass",   true));
 
     // Drive / Saturation
     layout.add(std::make_unique<APC>("satType",       "Saturation Type",   juce::StringArray { "Off", "Soft Tube", "Warm Tape", "Hard Clip" }, 0));
@@ -52,7 +52,7 @@ inline void addFxParameters(juce::AudioProcessorValueTreeState::ParameterLayout&
 
     // Master Output & Limiter
     layout.add(std::make_unique<APF>("masterGain",    "Master Gain",    NR(-24.0f, 12.0f, 0.1f), -4.0f));
-    layout.add(std::make_unique<APB>("masterClip",    "Master Clip",    true));
+    layout.add(std::make_unique<APB>("masterClip",    "Master Clip",    false));
     layout.add(std::make_unique<APF>("masterCeiling", "Master Ceiling", NR(-6.0f,  0.0f,  0.1f), 0.0f));
     layout.add(std::make_unique<APF>("masterRelease", "Master Release", NR(0.01f,  0.50f, 0.001f, 0.45f), 0.15f));
     layout.add(std::make_unique<APF>("masterMix",     "Master Mix",     NR(0.0f,   1.0f,  0.001f), 1.0f));

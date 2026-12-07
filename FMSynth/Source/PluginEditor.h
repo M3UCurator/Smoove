@@ -93,7 +93,9 @@ private:
                      const juce::String& displayName, bool compact = false)
             : attachment (state, paramId, box), isCompact (compact)
         {
-            if (auto* p = state.getParameter (paramId))
+            if (auto* pc = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (paramId)))
+                box.addItemList (pc->choices, 1);
+            else if (auto* p = state.getParameter (paramId))
                 box.addItemList (p->getAllValueStrings(), 1);
 
             box.setJustificationType (juce::Justification::centred);
