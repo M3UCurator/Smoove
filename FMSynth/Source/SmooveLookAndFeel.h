@@ -133,6 +133,13 @@ public:
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
         // Compact read-out so longer values (e.g. "8.00 kHz") fit the narrowest box.
+        // Colour is set explicitly here (not only via findColour at creation time)
+        // so the teal read-out survives in production builds where the slider's
+        // look-and-feel chain is not yet resolved when the box is first created.
+        label->setColour(juce::Label::textColourId, Palette::accentTeal);
+        label->setColour(juce::TextEditor::textColourId, Palette::accentTeal);
+        label->setColour(juce::TextEditor::backgroundColourId, Palette::bgDeep);
+        label->setColour(juce::TextEditor::outlineColourId, Palette::borderSubtle);
         label->setFont(juce::Font(juce::FontOptions(readoutFontSize)));
         label->setJustificationType(juce::Justification::centred);
         return label;

@@ -49,6 +49,12 @@ private:
             slider.updateText();
 
             slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            // Pin the read-out colour on the slider itself so it resolves to teal
+            // even before the editor's look-and-feel chain is reachable (e.g. in
+            // production builds where the box is first created at construction).
+            slider.setColour (juce::Slider::textBoxTextColourId, smoove::ui::Palette::accentTeal);
+            slider.setColour (juce::Slider::textBoxBackgroundColourId, smoove::ui::Palette::bgDeep);
+            slider.setColour (juce::Slider::textBoxOutlineColourId, smoove::ui::Palette::borderSubtle);
             slider.setTextBoxStyle (compact ? juce::Slider::NoTextBox
                                             : juce::Slider::TextBoxBelow,
                                     false, 64, 13);

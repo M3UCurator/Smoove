@@ -106,7 +106,7 @@ option(FMSYNTH_BUILD_TESTS "Build the offline DSP regression tests" ON)
 if(FMSYNTH_BUILD_TESTS)
     juce_add_console_app(SmooveTests PRODUCT_NAME "SmooveTests")
 
-    target_sources(SmooveTests PRIVATE Tests/SmooveTests.cpp)
+    target_sources(SmooveTests PRIVATE Source/Tests/SmooveTests.cpp)
     target_include_directories(SmooveTests PRIVATE Source)
 
     target_compile_definitions(SmooveTests
