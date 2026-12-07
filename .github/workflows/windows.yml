@@ -323,7 +323,43 @@ jobs:
           $vst3 = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
 
           # GUI tests stay on so pluginval also opens and resizes the editor.
-          & $exe.FullName --strictness-level 5 --validate-in-process --verbose "$vst3"
-          if ($LASTEXITCODE -ne 0) {
-            throw "pluginval failed with exit code $LASTEXITCODE"
+          $log = Join-Path $env:RUNNER_TEMP 'pluginval.log'
+          & $exe.FullName --strictness-level 5 --validate-in-process --verbose "$vst3" 2>&1 |
+            Tee-Object -FilePath $log
+
+          if ($LASTEXITCODE -eq 0) {
+            exit 0
           }
+
+          # Job logs need a signed-in session, so record the run on ci-logs.
+          $worktree = Join-Path $env:RUNNER_TEMP 'ci-logs-wt'
+          if (Test-Path $worktree) { Remove-Item $worktree -Recurse -Force }
+
+          git fetch origin ci-logs 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            git worktree add -B ci-logs $worktree origin/ci-logs
+          } else {
+            git worktree add --orphan -b ci-logs $worktree
+          }
+
+          try {
+            $destDir = Join-Path $worktree 'ci-logs'
+            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+            Copy-Item $log (Join-Path $destDir 'pluginval.log') -Force
+
+            Push-Location $worktree
+            git config user.name  'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git add ci-logs/pluginval.log
+
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "pluginval log (${{ github.run_id }})"
+              git push --force origin ci-logs
+            }
+            Pop-Location
+          } finally {
+            git worktree remove $worktree --force 2>$null
+          }
+
+          throw "pluginval failed with exit code $LASTEXITCODE"
