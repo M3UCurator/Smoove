@@ -220,6 +220,13 @@ private:
     {
         explicit WavePreview (FMSynthAudioProcessor& p) : proc (p) { startTimerHz (20); }
 
+        /** Deterministic white noise for the scope, so repaints stay stable. */
+        static float noise (float seed)
+        {
+            const auto x = std::sin (seed * 12.9898f + 78.233f) * 43758.5453f;
+            return 2.0f * (x - std::floor (x)) - 1.0f;
+        }
+
         static float wave (int type, float phase)
         {
             phase -= std::floor (phase);
@@ -229,8 +236,20 @@ private:
                 case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
                 case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
                 case 2:  return 2.0f * phase - 1.0f;
+                case 4:  return noise (phase);
                 default: return phase < 0.5f ? 1.0f : -1.0f;
             }
+        }
+
+        /** LFO shapes: 4 is sample & hold rather than oscillator noise. */
+        static float lfoWave (int type, float phase)
+        {
+            phase -= std::floor (phase);
+
+            if (type == 4)
+                return noise (std::floor (phase));
+
+            return wave (type, phase);
         }
 
         void paint (juce::Graphics& g) override
@@ -412,7 +431,7 @@ private:
             for (int s = 0; s < steps; ++s)
             {
                 const float phase = (float) s / (float) (steps - 1) * cycles;
-                const float v = WavePreview::wave (waveType, phase);
+                const float v = WavePreview::lfoWave (waveType, phase);
                 const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
                 const float y = inner.getCentreY() - v * inner.getHeight() * 0.42f;
 

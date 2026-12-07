@@ -70,12 +70,29 @@ int main()
 
     //== Band-limited oscillator helpers =====================================
     const float dt = 0.01f;
+    juce::Random random;
 
-    check (near (fm3::oscillatorSample (0, 0.25f, dt), 1.0), "sine quarter cycle");
-    check (near (fm3::oscillatorSample (1, 0.25f, dt), 0.0), "triangle quarter cycle");
-    check (near (fm3::oscillatorSample (2, 0.5f, dt), 0.0), "saw midpoint");
-    check (near (fm3::oscillatorSample (3, 0.25f, dt), 1.0), "square high");
+    check (near (fm3::oscillatorSample (0, 0.25f, dt, random), 1.0), "sine quarter cycle");
+    check (near (fm3::oscillatorSample (1, 0.25f, dt, random), 0.0), "triangle quarter cycle");
+    check (near (fm3::oscillatorSample (2, 0.5f, dt, random), 0.0), "saw midpoint");
+    check (near (fm3::oscillatorSample (3, 0.25f, dt, random), 1.0), "square high");
     check (near (fm3::wrapPhase (1.25f), 0.25), "phase wrap");
+    check (fm3::waveformNames().contains ("Noise"), "noise waveform is offered");
+
+    // Noise must stay in range and average to zero like the other waveforms.
+    float noiseSum = 0.0f;
+    float noisePeak = 0.0f;
+
+    for (int i = 0; i < 4000; ++i)
+    {
+        const float v = fm3::oscillatorSample (4, 0.0f, dt, random);
+
+        noiseSum += v;
+        noisePeak = juce::jmax (noisePeak, std::abs (v));
+    }
+
+    check (noisePeak <= 1.0f, "noise bounded");
+    check (std::abs (noiseSum / 4000.0f) < 0.1f, "noise is zero-mean");
 
     // The band-limited saw must stay bounded and average to zero.
     float sum = 0.0f;
@@ -83,7 +100,7 @@ int main()
 
     for (int i = 0; i < 1000; ++i)
     {
-        const float v = fm3::oscillatorSample (2, (float) i / 1000.0f, dt);
+        const float v = fm3::oscillatorSample (2, (float) i / 1000.0f, dt, random);
 
         sum += v;
         peak = juce::jmax (peak, std::abs (v));

@@ -368,9 +368,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] / (float) sampleRate;
 
             const float phase3 = oscPhase[2][u];
-            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3);
-            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2);
-            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1);
+            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3, random);
+            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2, random);
+            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1, random);
 
             const float sample = s1 * level[0] + s2 * level[1] + s3 * level[2];
 

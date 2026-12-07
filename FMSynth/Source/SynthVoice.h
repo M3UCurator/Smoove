@@ -35,8 +35,8 @@ namespace fm3
         return 0.0f;
     }
 
-    /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square. */
-    inline float oscillatorSample (int wave, float phase, float dt) noexcept
+    /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square, 4 noise. */
+    inline float oscillatorSample (int wave, float phase, float dt, juce::Random& random) noexcept
     {
         phase = wrapPhase (phase);
 
@@ -45,15 +45,17 @@ namespace fm3
             case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
             case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
             case 2:  return 2.0f * phase - 1.0f - polyBlep (phase, dt);
-            default: return (phase < 0.5f ? 1.0f : -1.0f)
+            case 3:  return (phase < 0.5f ? 1.0f : -1.0f)
                             + polyBlep (phase, dt)
                             - polyBlep (wrapPhase (phase + 0.5f), dt);
+            case 4:  return random.nextFloat() * 2.0f - 1.0f;
+            default: return 0.0f;
         }
     }
 
     inline const juce::StringArray& waveformNames()
     {
-        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square" };
+        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square", "Noise" };
         return names;
     }
 
