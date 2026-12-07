@@ -42,7 +42,8 @@ struct ValueFormat
         if (paramId == "filter_cutoff")
             return Kind::cutoff;
 
-        if (paramId == "eqLowFreq" || paramId == "eqMidFreq" || paramId == "eqHighFreq")
+        if (paramId == "eqLowFreq" || paramId == "eqMidFreq" || paramId == "eqHighFreq"
+             || paramId == "chorusLowCut")
             return Kind::cutoff;
 
         if (paramId == "eqLowGain" || paramId == "eqMidGain" || paramId == "eqHighGain"
