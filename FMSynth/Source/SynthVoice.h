@@ -4,6 +4,9 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cmath>
 
+#include "SmooveLfo.h"
+#include "SmooveModMatrix.h"
+
 //==============================================================================
 /** Small shared DSP helpers used by the voice and by the UI wave preview. */
 namespace fm3
@@ -90,6 +93,10 @@ public:
     void legatoTo (int newNote, float velocity, bool retrigger, bool glide);
     int getCurrentNote() const noexcept              { return currentNote; }
 
+    /** Latest FX-mix modulation produced by this voice's matrix. The processor
+        sums it into the global chorus/delay/saturation mixes. */
+    float getFxMixModulation() const noexcept        { return fxMixModulation.load(); }
+
     bool canPlaySound (juce::SynthesiserSound* sound) override;
     void startNote (int midiNoteNumber, float velocity,
                     juce::SynthesiserSound* sound, int currentPitchWheelPosition) override;
@@ -144,7 +151,6 @@ private:
     void randomiseOscPhases();
     void updateEnvelopeParameters();
     void computeGlideCoefficient();
-    float nextLfoSample() noexcept;
 
     Params params;
 
@@ -176,10 +182,11 @@ private:
 
     juce::SmoothedValue<float> cutoffSmoothed;
 
-    // LFO state
-    float lfoPhase     = 0.0f;
-    float lfoIncrement = 0.0f;
-    float lfoHoldValue = 0.0f;
+    // Host-synced LFO and the 4-row modulation matrix (both audio-thread only).
+    smoove::dsp::Lfo lfo;
+    smoove::dsp::ModMatrix modMatrix;
+    std::atomic<float> fxMixModulation { 0.0f };
+
     juce::Random random;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SynthVoice)

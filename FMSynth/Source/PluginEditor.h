@@ -10,6 +10,7 @@
 #include "SmooveFormat.h"
 #include "SmooveLayout.h"
 #include "SmooveLookAndFeel.h"
+#include "ModMatrixCard.h"
 
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -604,8 +605,7 @@ private:
     juce::OwnedArray<ParamChoice> lfoChoices;
     juce::OwnedArray<ParamToggle> lfoToggles;
     juce::OwnedArray<ParamKnob>   lfoKnobs;
-    juce::OwnedArray<ParamChoice> modMatrixChoices;
-    juce::OwnedArray<ParamKnob>   modMatrixKnobs;
+    smoove::ui::ModMatrixCard modMatrix { processor.apvts };
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
     juce::OwnedArray<ParamChoice> unisonChoice;
     juce::OwnedArray<ParamKnob>   macroKnobs;

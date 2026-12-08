@@ -57,6 +57,8 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     params.glideTime    = p ("glide_time");
     params.modDest      = p ("mod_dest");
     params.modDestAmt   = p ("mod_dest_amt");
+
+    modMatrix.cacheParameters (apvts);
 }
 
 void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
@@ -68,6 +70,7 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
     ampEnv.setSampleRate (sampleRate);
     modEnv.setSampleRate (sampleRate);
     cutoffSmoothed.reset (sampleRate, 0.005);
+    lfo.prepare (sampleRate);
 
     juce::dsp::ProcessSpec spec { sampleRate, 512, 2 };
     filterStage1.prepare (spec);
@@ -162,10 +165,7 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     randomiseOscPhases();
 
     if (params.lfoRetrig->load() > 0.5f)
-    {
-        lfoPhase = 0.0f;
-        lfoHoldValue = random.nextFloat() * 2.0f - 1.0f;
-    }
+        lfo.reset();
 }
 
 void SynthVoice::stopNote (float, bool allowTailOff)
@@ -229,29 +229,6 @@ void SynthVoice::controllerMoved (int controllerNumber, int newValue)
 }
 
 //==============================================================================
-float SynthVoice::nextLfoSample() noexcept
-{
-    lfoPhase += lfoIncrement;
-
-    if (lfoPhase >= 1.0f)
-    {
-        lfoPhase -= std::floor (lfoPhase);
-        lfoHoldValue = random.nextFloat() * 2.0f - 1.0f;
-    }
-
-    const int wave = (int) params.lfoWave->load();
-
-    switch (wave)
-    {
-        case 0:  return std::sin (juce::MathConstants<float>::twoPi * lfoPhase);
-        case 1:  return 4.0f * std::abs (lfoPhase - 0.5f) - 1.0f;
-        case 2:  return 2.0f * lfoPhase - 1.0f;
-        case 3:  return lfoPhase < 0.5f ? 1.0f : -1.0f;
-        default: return lfoHoldValue;
-    }
-}
-
-//==============================================================================
 void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples)
 {
     if (! isVoiceActive() || currentNote < 0 || params.oscWave[0] == nullptr || numSamples <= 0)
@@ -278,8 +255,19 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const float fmEnvAmt = params.fmEnvDepth->load();
 
     const int   unisonCount = juce::jlimit (1, maxUnison, (int) params.unisonVoices->load());
-    const float detuneCents = params.unisonDetune->load();
     const float spread      = params.unisonSpread->load();
+
+    // Detune is applied once per block, so evaluate the matrix with the block
+    // sources (last LFO value, mod wheel, velocity) for the unison spread.
+    smoove::dsp::ModSources blockSources;
+    blockSources.lfo = lfo.getLastValue();
+    blockSources.modWheel = modWheel;
+    blockSources.velocity = noteVelocity;
+
+    smoove::dsp::ModDestinations blockDests;
+    modMatrix.evaluate (blockSources, blockDests);
+
+    const float detuneCents = params.unisonDetune->load() + blockDests.detuneCents;
 
     for (int u = 0; u < maxUnison; ++u)
     {
@@ -320,17 +308,17 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         filterStage2.setResonance (resonance);
     }
 
-    //== LFO ==================================================================
-    float lfoRateHz = params.lfoRate->load();
+    //== LFO (free-running or host-synced, with BPM fallback) ==================
+    lfo.setWaveform ((int) params.lfoWave->load());
+    lfo.setSync (params.lfoSync->load() > 0.5f);
+    lfo.setRetrigger (params.lfoRetrig->load() > 0.5f);
+    lfo.setFreeRateHz (params.lfoRate->load());
+    lfo.setTempoBpm (tempoBpm);
 
-    if (params.lfoSync->load() > 0.5f)
     {
         const int divIndex = juce::jlimit (0, numLfoDivs - 1, (int) params.lfoDiv->load());
-        const double beats = juce::jmax (0.05, (double) lfoDivBeats[divIndex]);
-        lfoRateHz = (float) ((tempoBpm / 60.0) / beats);
+        lfo.setDivisionBeats (lfoDivBeats[divIndex]);
     }
-
-    lfoIncrement = juce::jlimit (0.0f, 0.45f, lfoRateHz / (float) sampleRate);
 
     const float lfoPitchAmt = params.lfoPitchAmt->load();
     const float lfoFmAmt    = params.lfoFmAmt->load();
@@ -358,12 +346,28 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             }
         }
 
-        const float lfo = nextLfoSample();
-        const float lfoDepth = 1.0f + lfo * lfoFmAmt;
+        const float lfoValue = lfo.nextSample();
+        const float lfoDepth = 1.0f + lfoValue * lfoFmAmt;
 
         const float modValue = modEnv.getNextSample();
         const float ampValue = ampEnv.getNextSample();
         const float modDestValue = modDestAmt * modValue;
+
+        smoove::dsp::ModSources modSources;
+        modSources.lfo = lfoValue;
+        modSources.modEnv = modValue;
+        modSources.modWheel = modWheel;
+        modSources.velocity = noteVelocity;
+
+        smoove::dsp::ModDestinations modDests;
+        modMatrix.evaluate (modSources, modDests);
+        fxMixModulation.store (modDests.fxMix);
+
+        const float oscPitchRatio[3] = {
+            std::exp2 (modDests.oscPitchSemis[0] / 12.0f),
+            std::exp2 (modDests.oscPitchSemis[1] / 12.0f),
+            std::exp2 (modDests.oscPitchSemis[2] / 12.0f)
+        };
 
         // The mod envelope can also drive one selectable destination.
         float modPitchSemis = 0.0f;
@@ -374,10 +378,11 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         else if (modDestIndex == 3)
             modFmScale = juce::jmax (0.0f, 1.0f + modDestValue);
 
-        const double freq = currentFreq * std::exp2 ((bendSemitones + lfo * vibratoDepth + modPitchSemis) / 12.0);
+        const double freq = currentFreq * std::exp2 ((bendSemitones + lfoValue * vibratoDepth + modPitchSemis) / 12.0);
 
         const float envDepth = 1.0f + modValue * fmEnvAmt;
-        const float idx21 = juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
+        const float idx21 = juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth * modFmScale
+                                                * juce::jmax (0.0f, 1.0f + modDests.fm21));
         const float idx32 = juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
         const float idx31 = juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth * modFmScale);
 
@@ -387,9 +392,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         {
             const float baseFreq = (float) (freq * (double) unisonRatio[u]);
 
-            const float inc1 = baseFreq * ratio[0] * oscFineRatio[0] / (float) sampleRate;
-            const float inc2 = baseFreq * ratio[1] * oscFineRatio[1] / (float) sampleRate;
-            const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] / (float) sampleRate;
+            const float inc1 = baseFreq * ratio[0] * oscFineRatio[0] * oscPitchRatio[0] / (float) sampleRate;
+            const float inc2 = baseFreq * ratio[1] * oscFineRatio[1] * oscPitchRatio[1] / (float) sampleRate;
+            const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] * oscPitchRatio[2] / (float) sampleRate;
 
             const float phase3 = oscPhase[2][u];
             const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3, random);
@@ -409,6 +414,14 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         sumL *= unisonGain;
         sumR *= unisonGain;
 
+        // Per-voice drive from the matrix (fast, allocation-free soft clip).
+        if (modDests.drive != 0.0f)
+        {
+            const float driveGain = juce::jmax (0.0f, 1.0f + 4.0f * modDests.drive);
+            sumL = std::tanh (sumL * driveGain);
+            sumR = std::tanh (sumR * driveGain);
+        }
+
         const float baseCutoff = cutoffSmoothed.getNextValue();
 
         if ((i & 7) == 0)
@@ -417,15 +430,15 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
             const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
                 baseCutoff * std::exp2 (filterEnvAmt * modValue * filterEnvOctaves
-                                          + lfoFilterAmt * lfo * lfoFilterOctaves
-                                          + modCutoffOct));
+                                          + lfoFilterAmt * lfoValue * lfoFilterOctaves
+                                          + modCutoffOct
+                                          + modDests.filterCutoffOct));
 
             filterStage1.setCutoffFrequency (cutoff);
             filterStage2.setCutoffFrequency (cutoff);
 
-            const float res = modDestIndex == 1
-                                ? juce::jlimit (0.0f, 0.98f, resonance + modDestValue)
-                                : resonance;
+            const float res = juce::jlimit (0.0f, 0.98f,
+                (modDestIndex == 1 ? resonance + modDestValue : resonance) + modDests.filterRes);
 
             filterStage1.setResonance (res);
             filterStage2.setResonance (res);
@@ -444,7 +457,8 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         if (! std::isfinite (filteredL)) filteredL = 0.0f;
         if (! std::isfinite (filteredR)) filteredR = 0.0f;
 
-        const float gain = ampValue * velocityGain;
+        const float levelMod = juce::jlimit (0.0f, 4.0f, 1.0f + modDests.ampLevel);
+        const float gain = ampValue * velocityGain * levelMod;
         left[i] += filteredL * gain;
 
         if (right != nullptr)

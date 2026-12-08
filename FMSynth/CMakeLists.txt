@@ -69,6 +69,10 @@ target_sources(FMSynth
         Source/BuildStamp.h
         Source/FxParameters.h
         Source/SynthPresets.h
+        Source/SmooveTempoSync.h
+        Source/SmooveLfo.h
+        Source/SmooveModMatrix.h
+        Source/ModMatrixCard.h
         Source/SmooveEq.h
         Source/SmooveFormat.h
         Source/SmooveLayout.h

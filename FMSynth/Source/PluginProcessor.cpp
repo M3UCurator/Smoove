@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "FxParameters.h"
+#include "SmooveModMatrix.h"
+#include "SmooveTempoSync.h"
 
 namespace
 {
@@ -89,10 +91,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
     addFloat  ("lfo_pitch_amt", "LFO > Pitch", makeRange (0.0f, 1.0f), 0.0f);
     addFloat  ("lfo_fm_amt", "LFO > FM", makeRange (0.0f, 1.0f), 0.0f);
 
-    //== Modulation matrix: the mod envelope picks one extra destination ======
+        //== Modulation matrix: the mod envelope picks one extra destination ======
     addChoice ("mod_dest", "Mod Env Destination",
                { "Filter Cutoff", "Resonance", "Pitch", "FM Depth" }, 0);
-    addFloat  ("mod_dest_amt", "Mod Env Amount", makeRange (-1.0f, 1.0f), 0.0f);
+    addFloat ("mod_dest_amt", "Mod Env Amount", makeRange (-1.0f, 1.0f), 0.0f);
+
+    //== 4-row modulation matrix =============================================
+    // Source/destination labels come from SmooveModMatrix.h so the APVTS choice
+    // order and the editor's combo boxes can never drift apart.
+    {
+        const auto sources = smoove::dsp::modSourceNames();
+        const auto dests   = smoove::dsp::modDestinationNames();
+
+        for (int i = 1; i <= 4; ++i)
+        {
+            const auto suffix = juce::String (i);
+            addChoice (("modSrc" + suffix).toRawUTF8(), "Mod Source " + suffix, sources, 0);
+            addChoice (("modDest" + suffix).toRawUTF8(), "Mod Dest " + suffix, dests, 0);
+            addFloat  (("modDepth" + suffix).toRawUTF8(), "Mod Depth " + suffix,
+                       makeRange (-1.0f, 1.0f), 0.0f);
+        }
+    }
 
     //== Envelopes ============================================================
     addFloat ("amp_attack",  "Amp Attack",  makeRange (0.001f, 10.0f, 0.4f), 0.005f, "s");
@@ -267,12 +286,8 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     mergedMidi.addEvents (uiKeyboardBuffer, 0, numSamples, 0);
 
     //== Tempo / voice mode ===================================================
-    double bpm = 120.0;
-
-    if (auto* playHead = getPlayHead())
-        if (auto position = playHead->getPosition())
-            if (auto hostBpm = position->getBpm())
-                bpm = juce::jlimit (20.0, 300.0, *hostBpm);
+    // queryTempoInfo() falls back to a musical BPM when the host reports none.
+    const double bpm = smoove::dsp::queryTempoInfo (getPlayHead()).bpm;
 
     synth.setVoiceMode ((int) *apvts.getRawParameterValue ("voice_mode"));
     synth.setGlideOnlyOnLegato (*apvts.getRawParameterValue ("glide_legato") > 0.5f);
@@ -286,6 +301,23 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     synth.renderNextBlock (synthBuffer, mergedMidi, 0, numSamples);
 
+    //== Matrix FX-mix modulation ============================================
+    // Voices write their latest FX MIX destination here; the strongest value
+    // drives the global chorus, delay and saturation mixes.
+    float fxMixMod = 0.0f;
+
+    for (int i = 0; i < synth.getNumVoices(); ++i)
+        if (auto* voice = dynamic_cast<SynthVoice*> (synth.getVoice (i)))
+        {
+            if (! voice->isVoiceActive())
+                continue;
+
+            const float v = voice->getFxMixModulation();
+
+            if (std::abs (v) > std::abs (fxMixMod))
+                fxMixMod = v;
+        }
+
     //== Chorus (multi-voice, low-cut wet path) ==============================
     const auto param = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
 
@@ -294,7 +326,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         const float rate   = param ("chorusRate");
         const float depth  = param ("chorusDepth");
-        const float mix    = param ("chorusMix");
+        const float mix    = juce::jlimit (0.0f, 1.0f, param ("chorusMix") + fxMixMod);
         // 0 = Off, 1 = 2 voices, 2 = 3 voices, 3 = 4 voices.
         const int voicesIndex = juce::jlimit (0, 3, (int) param ("chorusVoices"));
         const int   voices = (voicesIndex == 0) ? 0 : (voicesIndex + 1);
@@ -365,7 +397,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     //== Tempo-synced delay ==================================================
     {
-        const float delayMix = param ("delayMix");
+        const float delayMix = juce::jlimit (0.0f, 1.0f, param ("delayMix") + fxMixMod);
         const bool  sync     = param ("delaySync") > 0.5f;
         const float feedback = param ("delayFeedback");
         const float damping  = param ("delayDamping");
@@ -450,7 +482,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     static const float postCutoffs[] = { 20000.0f, 16000.0f, 12000.0f, 8000.0f };
     satPostCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * postCutoffs[postFilter] / (float) sr);
 
-    satMixSmoothed.setTargetValue (param ("satMix"));
+    satMixSmoothed.setTargetValue (juce::jlimit (0.0f, 1.0f, param ("satMix") + fxMixMod));
 
     //== Master output =======================================================
     const float gainDb     = param ("masterGain");
