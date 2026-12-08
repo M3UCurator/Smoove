@@ -256,6 +256,39 @@ void PresetManager::loadPreset (int index)
     }
 
     currentIndex = index;
+    currentName = getPresetName (index);
+}
+
+int PresetManager::findPresetIndexByName (const juce::String& name) const
+{
+    for (int i = 0; i < getNumPresets(); ++i)
+        if (getPresetName (i) == name)
+            return i;
+
+    return -1;
+}
+
+void PresetManager::restoreFromState (const juce::ValueTree& tree)
+{
+    // The parameters are already in the tree and have been applied by
+    // replaceState; here we only restore the preset identity so the editor and
+    // the host show the name the session was saved with instead of Init Sine.
+    const auto savedName = tree.getProperty ("presetName").toString().trim();
+
+    if (savedName.isEmpty())
+        return;
+
+    currentName = savedName;
+
+    const int match = findPresetIndexByName (savedName);
+
+    if (match >= 0)
+    {
+        currentIndex = match;
+        currentIsUser = match >= factoryCount;
+    }
+    // Otherwise the restored state is a custom/unsaved patch: keep its name and
+    // leave the index alone rather than forcing Init Sine.
 }
 
 void PresetManager::nextPreset()
@@ -303,6 +336,7 @@ bool PresetManager::saveUserPreset (const juce::String& name)
         {
             currentIndex = factoryCount + i;
             currentIsUser = true;
+            currentName = name;
             break;
         }
     }

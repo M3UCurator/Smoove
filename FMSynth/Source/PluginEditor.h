@@ -14,7 +14,8 @@
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
                                     private juce::ListBoxModel,
-                                    private juce::Timer
+                                    private juce::Timer,
+                                    private juce::ChangeListener
 {
 public:
     explicit FMSynthAudioProcessorEditor (FMSynthAudioProcessor&);
@@ -551,6 +552,7 @@ private:
 
     void rememberEditorSize();
     void timerCallback() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void setPage (bool synthPage);
     void applyUiScale (int percent);

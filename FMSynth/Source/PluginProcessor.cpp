@@ -665,11 +665,23 @@ int FMSynthAudioProcessor::getCurrentProgram()
 void FMSynthAudioProcessor::setCurrentProgram (int index)
 {
     presetManager.loadPreset (index);
+    notifyPresetChanged();
 }
 
 const juce::String FMSynthAudioProcessor::getProgramName (int index)
 {
+    if (index == presetManager.getCurrentPresetIndex())
+        return presetManager.getCurrentPresetName();
+
     return presetManager.getPresetName (index);
+}
+
+void FMSynthAudioProcessor::notifyPresetChanged()
+{
+    // Make the DAW read the preset name ("Electric Piano") rather than the
+    // plug-in name, and refresh any open editor's preset list.
+    updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withProgramChanged (true));
+    presetChangeBroadcaster.sendChangeMessage();
 }
 
 void FMSynthAudioProcessor::changeProgramName (int, const juce::String&)
@@ -705,6 +717,11 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
         return;
 
     apvts.replaceState (tree);
+
+    // Keep the preset name/identity from the session instead of reverting to
+    // Init Sine, and let the host show the restored preset name.
+    presetManager.restoreFromState (tree);
+    notifyPresetChanged();
 }
 
 //==============================================================================

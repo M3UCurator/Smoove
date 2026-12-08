@@ -47,6 +47,13 @@ public:
     juce::MidiKeyboardState keyboardState;
     PresetManager presetManager;
 
+    /** Broadcasts when the current preset (and its name) changes, so the editor
+        can refresh its preset combo after a host program change or state load. */
+    juce::ChangeBroadcaster presetChangeBroadcaster;
+
+    /** Tells the host and any editor that the current preset name changed. */
+    void notifyPresetChanged();
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 

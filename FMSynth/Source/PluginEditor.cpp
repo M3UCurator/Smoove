@@ -48,6 +48,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&lnf);
+    processor.presetChangeBroadcaster.addChangeListener (this);
     addAndMakeVisible (content);
 
     for (auto* card : { &browseCard, &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
@@ -207,7 +208,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     presetBox.onChange = [this]
     {
         if (! updatingPresetBox)
-            processor.presetManager.loadPreset (presetBox.getSelectedId() - 1);
+            processor.setCurrentProgram (presetBox.getSelectedId() - 1);
     };
 
     for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset })
@@ -222,8 +223,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     savePreset.setTitle ("Save preset");
     deletePreset.setTitle ("Delete preset");
 
-    prevPreset.onClick = [this] { processor.presetManager.previousPreset(); refreshPresetBox(); };
-    nextPreset.onClick = [this] { processor.presetManager.nextPreset(); refreshPresetBox(); };
+    prevPreset.onClick = [this] { processor.presetManager.previousPreset(); processor.notifyPresetChanged(); refreshPresetBox(); };
+    nextPreset.onClick = [this] { processor.presetManager.nextPreset(); processor.notifyPresetChanged(); refreshPresetBox(); };
     savePreset.onClick = [this] { showSavePresetDialog(); };
     deletePreset.onClick = [this] { showDeletePresetDialog(); };
 
@@ -342,6 +343,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
 FMSynthAudioProcessorEditor::~FMSynthAudioProcessorEditor()
 {
+    processor.presetChangeBroadcaster.removeChangeListener (this);
     stopTimer();
 
     if (sizeStore != nullptr)
@@ -389,6 +391,11 @@ void FMSynthAudioProcessorEditor::timerCallback()
 
     if (sizeStore != nullptr)
         sizeStore->saveIfNeeded();
+}
+
+void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    refreshPresetBox();
 }
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
@@ -471,7 +478,7 @@ void FMSynthAudioProcessorEditor::listBoxItemClicked (int row, const juce::Mouse
     if (row < 0 || row >= getNumRows())
         return;
 
-    processor.presetManager.loadPreset (row);
+    processor.setCurrentProgram (row);
     refreshPresetBox();
 }
 
