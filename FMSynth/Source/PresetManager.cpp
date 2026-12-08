@@ -1,5 +1,29 @@
 #include "PresetManager.h"
 
+namespace
+{
+    // A4 is a global instrument reference, not part of a patch. Preset recall
+    // surrounds its parameter resets with this value so the session keeps it.
+    constexpr const char* tuningParameterId = "a4_tuning";
+
+    float readTuning (juce::AudioProcessorValueTreeState& apvts)
+    {
+        if (auto* p = apvts.getRawParameterValue (tuningParameterId))
+            return p->load();
+
+        return 440.0f;
+    }
+
+    void writeTuning (juce::AudioProcessorValueTreeState& apvts, float hz)
+    {
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (tuningParameterId)))
+        {
+            const auto& range = p->getNormalisableRange();
+            p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (hz)));
+        }
+    }
+}
+
 //==============================================================================
 PresetManager::PresetManager (juce::AudioProcessorValueTreeState& stateToUse)
     : apvts (stateToUse)
@@ -119,7 +143,10 @@ void PresetManager::setParameterValue (const juce::String& paramId, float value)
 
 void PresetManager::applyFactoryPreset (int index)
 {
+    const float tuning = readTuning (apvts);
+
     resetToDefaults();
+    writeTuning (apvts, tuning);
 
     if (juce::isPositiveAndBelow (index, factoryCount))
         SynthPresets::applyPresetToAPVTS (index, apvts);
@@ -153,7 +180,11 @@ void PresetManager::loadPreset (int index)
                 return;
 
             if (tree.isValid())
+            {
+                const float tuning = readTuning (apvts);
                 apvts.replaceState (tree);
+                writeTuning (apvts, tuning);
+            }
         }
 
         currentIsUser = true;
@@ -225,6 +256,12 @@ bool PresetManager::saveUserPreset (const juce::String& name)
     auto file = dir.getChildFile (juce::File::createLegalFileName (name.trim()) + ".xml");
 
     auto state = apvts.copyState();
+
+    // Never store the global A4 reference in a patch.
+    for (int i = state.getNumChildren(); --i >= 0;)
+        if (state.getChild (i).getProperty ("id").toString() == tuningParameterId)
+            state.removeChild (i, nullptr);
+
     state.setProperty ("presetName", name, nullptr);
     state.setProperty ("presetFormat", presetFormatVersion, nullptr);
 
