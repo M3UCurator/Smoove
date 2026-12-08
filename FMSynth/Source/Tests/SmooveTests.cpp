@@ -99,12 +99,12 @@ namespace
         setParameter (apvts, "amp_attack", 0.001f);
         setParameter (apvts, "amp_sustain", 1.0f);
 
-        SynthVoice voice;
-        voice.cacheParameters (apvts);
-        voice.prepare (48000.0, 512);
+        auto* voice = new SynthVoice();
+        voice->cacheParameters (apvts);
+        voice->prepare (48000.0, 512);
 
         juce::Synthesiser synth;
-        synth.addVoice (&voice);
+        synth.addVoice (voice);
         synth.addSound (new SynthSound());
         synth.setCurrentPlaybackSampleRate (48000.0);
         synth.noteOn (1, midiNote, 1.0f);
