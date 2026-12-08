@@ -288,6 +288,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     //== Tempo / voice mode ===================================================
     // queryTempoInfo() falls back to a musical BPM when the host reports none.
     const double bpm = smoove::dsp::queryTempoInfo (getPlayHead()).bpm;
+    currentBpm.store (bpm);
 
     synth.setVoiceMode ((int) *apvts.getRawParameterValue ("voice_mode"));
     synth.setGlideOnlyOnLegato (*apvts.getRawParameterValue ("glide_legato") > 0.5f);

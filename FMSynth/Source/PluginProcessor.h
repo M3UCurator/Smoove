@@ -43,6 +43,9 @@ public:
     void setModWheelFromUi (int value) noexcept    { modWheelUi.store (juce::jlimit (0, 127, value)); }
     float getPeakLevel (int channel) const noexcept { return peakLevel[(size_t) juce::jlimit (0, 1, channel)].load(); }
 
+    /** Host tempo last seen in processBlock (falls back to 120 BPM). */
+    double getCurrentBpm() const noexcept { return currentBpm.load(); }
+
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
     PresetManager presetManager;
@@ -122,6 +125,7 @@ private:
 
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];
+    std::atomic<double> currentBpm { 120.0 };
     std::atomic<int> pitchWheelUi { 8192 };
     std::atomic<int> modWheelUi   { 0 };
     int lastPitchWheel = 8192;
