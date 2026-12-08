@@ -58,6 +58,7 @@ private:
             slider.setTextBoxStyle (compact ? juce::Slider::NoTextBox
                                             : juce::Slider::TextBoxBelow,
                                     false, 64, 13);
+            applyReadoutStyle();
             addAndMakeVisible (slider);
 
             name.setText (displayName, juce::dontSendNotification);
@@ -89,7 +90,27 @@ private:
                                         juce::jlimit (30, 64, r.getWidth()),
                                         juce::jlimit (11, 14, labelH + 3));
 
+            // setTextBoxStyle can recreate the label with the current
+            // LookAndFeel's colours, so re-apply teal to whatever label exists.
+            applyReadoutStyle();
             slider.setBounds (r);
+        }
+
+        // Colour the slider's actual text-box label directly, so the read-out
+        // cannot fall back to the LookAndFeel's default text colour.
+        void applyReadoutStyle()
+        {
+            for (int i = 0; i < slider.getNumChildComponents(); ++i)
+            {
+                if (auto* label = dynamic_cast<juce::Label*> (slider.getChildComponent (i)))
+                {
+                    label->setColour (juce::Label::textColourId, smoove::ui::Palette::accentTeal);
+                    label->setColour (juce::TextEditor::textColourId, smoove::ui::Palette::accentTeal);
+                    label->setColour (juce::TextEditor::backgroundColourId, smoove::ui::Palette::bgDeep);
+                    label->setColour (juce::TextEditor::outlineColourId, smoove::ui::Palette::borderSubtle);
+                    label->setFont (juce::Font (juce::FontOptions (smoove::ui::SmooveLookAndFeel::readoutFontSize)));
+                }
+            }
         }
 
         juce::Slider slider;
