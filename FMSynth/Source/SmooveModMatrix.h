@@ -139,23 +139,6 @@ namespace smoove::dsp
             }
         }
 
-        /** Reads one row for UI/logging without evaluating the whole matrix. */
-        bool getRow (int index, int& source, int& dest, float& depth) const noexcept
-        {
-            if (! juce::isPositiveAndBelow (index, numRows))
-                return false;
-
-            const auto& row = rows[(size_t) index];
-
-            if (row.source == nullptr || row.dest == nullptr || row.depth == nullptr)
-                return false;
-
-            source = (int) row.source->load();
-            dest   = (int) row.dest->load();
-            depth  = row.depth->load();
-            return true;
-        }
-
     private:
         static float sourceValue (const ModSources& s, int index) noexcept
         {

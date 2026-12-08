@@ -272,27 +272,26 @@ private:
 
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds();
-            auto topLine = r.removeFromTop (juce::roundToInt ((float) r.getHeight() * 0.52f));
-
             g.setColour (smoove::ui::Palette::textPrimary);
             g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
             g.drawText ("BPM " + juce::String (proc.getCurrentBpm(), 1),
-                        topLine, juce::Justification::centredRight, false);
-
-            g.setColour (smoove::ui::Palette::textSecondary);
-            g.setFont (juce::Font (juce::FontOptions (10.0f)));
-            g.drawText ("440 Hz", r, juce::Justification::centredRight, false);
+                        getLocalBounds(), juce::Justification::centredRight, false);
         }
 
     private:
         void timerCallback() override
         {
-            if (isShowing())
+            const auto bpm = proc.getCurrentBpm();
+
+            if (bpm != lastBpm && isShowing())
+            {
+                lastBpm = bpm;
                 repaint();
+            }
         }
 
         FMSynthAudioProcessor& proc;
+        double lastBpm = -1.0;
     };
 
     struct WavePreview : public juce::Component, private juce::Timer
@@ -670,7 +669,6 @@ private:
 
     juce::ComboBox presetBox;
     juce::TextEditor presetSearch;
-    juce::String presetFilterText;
     std::vector<int> filteredPresetIndices;
     juce::ListBox presetList { "Presets", this };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },

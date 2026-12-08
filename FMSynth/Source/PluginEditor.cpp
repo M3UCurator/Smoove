@@ -97,7 +97,6 @@ namespace
                 const int pct = juce::roundToInt (v);
                 return (pct > 0 ? "+" : "") + juce::String (pct) + "%";
             };
-            depth.updateText();
             addAndMakeVisible (depth);
 
             addBtn.onClick = [this]
@@ -120,11 +119,7 @@ namespace
 
         void paint (juce::Graphics& g) override
         {
-            auto b = getLocalBounds().toFloat();
-            g.setColour (smoove::ui::Palette::cardBg);
-            g.fillRoundedRectangle (b, 5.0f);
-            g.setColour (smoove::ui::Palette::borderSubtle);
-            g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.0f);
+            g.fillAll (smoove::ui::Palette::cardBg);
         }
 
         void resized() override
@@ -250,9 +245,6 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addModButton.setTooltip ("Add modulation");
     addModButton.onClick = [this]
     {
-        if (! addModButton.isEnabled())
-            return;
-
         juce::Component::SafePointer<FMSynthAudioProcessorEditor> safe (this);
 
         auto panel = std::make_unique<AddModRowPanel> (
@@ -432,16 +424,9 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     presetSearch.setColour (juce::TextEditor::highlightColourId, smoove::ui::Palette::accentTealDim);
     presetSearch.onTextChange = [this]
     {
-        presetFilterText = presetSearch.getText();
         refreshPresetFilter();
         presetList.updateContent();
-
-        const int row = indexIn (filteredPresetIndices, processor.presetManager.getCurrentPresetIndex());
-
-        if (row >= 0)
-            presetList.selectRow (row);
-        else
-            presetList.deselectAllRows();
+        presetList.deselectAllRows();
     };
     browseCard.addAndMakeVisible (presetSearch);
 
@@ -689,7 +674,7 @@ void FMSynthAudioProcessorEditor::refreshPresetFilter()
 {
     filteredPresetIndices.clear();
 
-    const auto needle = presetFilterText.trim();
+    const auto needle = presetSearch.getText().trim();
 
     for (int index : processor.presetManager.getDisplayOrder())
     {
@@ -954,7 +939,7 @@ void FMSynthAudioProcessorEditor::resized()
         fxTab.setBounds (tabs.withSizeKeepingCentre (36, 24));
         top.removeFromLeft (6);
 
-        bpmArea = top.removeFromRight (84);
+        bpmArea = top.removeFromRight (72);
         top.removeFromRight (6);
 
         const int meterW = juce::jlimit (44, 70, juce::roundToInt (top.getWidth() * 0.1f));
