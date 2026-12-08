@@ -210,9 +210,17 @@ public:
         const auto area = button.getLocalBounds().toFloat();
         const bool on = button.getToggleState();
 
-        const float pillW = 28.0f;
-        const float pillH = 14.0f;
-        const float pillX = area.getX() + 2.0f;
+        // Narrow FX cards can leave less room than the text needs. Measure
+        // first: shrink the pill, and drop the caption to a centred icon-only
+        // switch when there is no legible width left (the tooltip still names it).
+        const float pillW = juce::jmin (28.0f, juce::jmax (14.0f, area.getWidth() - 4.0f));
+        const float pillH = juce::jmin (14.0f, juce::jmax (10.0f, area.getHeight() - 4.0f));
+        const float textX = 2.0f + pillW + 6.0f;
+        const float textW = area.getRight() - textX - 1.0f;
+        const bool showText = textW >= 22.0f;
+
+        const float pillX = showText ? area.getX() + 2.0f
+                                     : area.getX() + (area.getWidth() - pillW) * 0.5f;
         const float pillY = area.getCentreY() - pillH * 0.5f;
 
         g.setColour (on ? Palette::accentTealDim : Palette::controlBg);
@@ -222,17 +230,20 @@ public:
                         : (isMouseOver ? Palette::textSecondary : Palette::borderSubtle));
         g.drawRoundedRectangle (pillX, pillY, pillW, pillH, pillH * 0.5f, 1.0f);
 
-        const float thumbR = 4.5f;
+        const float thumbR = juce::jmin (4.5f, pillH * 0.32f);
         const float thumbX = on ? (pillX + pillW - thumbR - 2.5f)
                                 : (pillX + thumbR + 2.5f);
         g.setColour (on ? Palette::accentTeal : Palette::textSecondary);
         g.fillEllipse (thumbX - thumbR, pillY + pillH * 0.5f - thumbR, thumbR * 2.0f, thumbR * 2.0f);
 
+        if (! showText)
+            return;
+
         g.setColour (on ? Palette::textPrimary : Palette::textSecondary);
         g.setFont (toggleFont());
-        g.drawText (button.getButtonText(),
-                    area.withTrimmedLeft (pillW + 7.0f).toNearestInt(),
-                    juce::Justification::centredLeft, false);
+        g.drawFittedText (button.getButtonText(),
+                          juce::Rectangle<float> (textX, area.getY(), textW, area.getHeight()).toNearestInt(),
+                          juce::Justification::centredLeft, 1, 0.55f);
     }
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& button,

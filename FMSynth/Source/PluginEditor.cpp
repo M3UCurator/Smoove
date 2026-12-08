@@ -759,37 +759,49 @@ void FMSynthAudioProcessorEditor::resized()
     //== LFO =================================================================
     {
         auto inner = lfoCard.getContentBounds();
+
+        // Reserve the waveform first so it never collapses; controls take the rest.
+        const int graphH = juce::jlimit (30, juce::jmax (30, inner.getHeight() - 78),
+                                         juce::roundToInt (inner.getHeight() * 0.34f));
+        auto graphArea = inner.removeFromBottom (juce::jmin (graphH, inner.getHeight()));
+        inner.removeFromBottom (4);
+
         const int half = inner.getWidth() / 2;
 
-        auto topRow = inner.removeFromTop (juce::jlimit (30, 40, inner.getHeight() / 6));
+        auto topRow = inner.removeFromTop (juce::jlimit (22, 30, inner.getHeight() / 4));
         lfoChoices[0]->setBounds (topRow.getX(), topRow.getY(), half - 3, topRow.getHeight());
         lfoChoices[1]->setBounds (topRow.getX() + half + 3, topRow.getY(), half - 3, topRow.getHeight());
 
         inner.removeFromTop (4);
-        auto toggleRow = inner.removeFromTop (juce::jlimit (24, 30, inner.getHeight() / 7));
+        auto toggleRow = inner.removeFromTop (juce::jlimit (20, 26, inner.getHeight() / 3));
         lfoToggles[0]->setBounds (toggleRow.getX(), toggleRow.getY(), half - 3, toggleRow.getHeight());
         lfoToggles[1]->setBounds (toggleRow.getX() + half + 3, toggleRow.getY(), half - 3, toggleRow.getHeight());
 
-        inner.removeFromTop (6);
-        auto knobRow = inner.removeFromTop (juce::jlimit (64, 120, juce::roundToInt (inner.getHeight() * 0.55f)));
+        inner.removeFromTop (4);
+        auto knobRow = inner;
         const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
             lfoKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
-        lfoGraph.setBounds (inner.reduced (2, 4));
+        lfoGraph.setBounds (graphArea.reduced (2, 2));
     }
 
     //== Mod envelope ========================================================
     {
         auto inner = modEnvCard.getContentBounds();
-        auto knobRow = inner.removeFromTop (juce::jlimit (64, 140, juce::roundToInt (inner.getHeight() * 0.45f)));
+        const int graphH = juce::jlimit (34, juce::jmax (34, inner.getHeight() - 44),
+                                         juce::roundToInt (inner.getHeight() * 0.34f));
+        auto graphArea = inner.removeFromBottom (juce::jmin (graphH, inner.getHeight()));
+        inner.removeFromBottom (4);
+
+        auto knobRow = inner;
         const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
             modKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
-        modGraph.setBounds (inner.reduced (2, 4));
+        modGraph.setBounds (graphArea.reduced (2, 2));
     }
 
     //== Routing =============================================================
@@ -801,29 +813,38 @@ void FMSynthAudioProcessorEditor::resized()
     //== Amp envelope ========================================================
     {
         auto inner = ampEnvCard.getContentBounds();
-        auto knobRow = inner.removeFromTop (juce::jlimit (64, 150, juce::roundToInt (inner.getHeight() * 0.42f)));
+        const int graphH = juce::jlimit (34, juce::jmax (34, inner.getHeight() - 40),
+                                         juce::roundToInt (inner.getHeight() * 0.34f));
+        auto graphArea = inner.removeFromBottom (juce::jmin (graphH, inner.getHeight()));
+        inner.removeFromBottom (4);
+
+        auto knobRow = inner;
         const int knobW = knobRow.getWidth() / 4;
 
         for (int i = 0; i < 4; ++i)
             ampKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
-        ampGraph.setBounds (inner.reduced (2, 4));
+        ampGraph.setBounds (graphArea.reduced (2, 2));
     }
 
     //== Filter ==============================================================
     {
         auto inner = filterCard.getContentBounds();
+        const int graphH = juce::jlimit (30, juce::jmax (30, inner.getHeight() - 52),
+                                         juce::roundToInt (inner.getHeight() * 0.34f));
+        auto graphArea = inner.removeFromBottom (juce::jmin (graphH, inner.getHeight()));
+        inner.removeFromBottom (4);
 
-        filterType[0]->setBounds (inner.removeFromTop (juce::jlimit (22, 40, inner.getHeight() / 7)));
+        filterType[0]->setBounds (inner.removeFromTop (juce::jlimit (20, 30, inner.getHeight() / 3)));
         inner.removeFromTop (4);
 
-        auto knobRow = inner.removeFromTop (juce::jlimit (52, 110, juce::roundToInt (inner.getHeight() * 0.45f)));
+        auto knobRow = inner;
         const int knobW = knobRow.getWidth() / 3;
 
         for (int i = 0; i < 3; ++i)
             filterKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
-        filterGraph.setBounds (inner.reduced (2, 4));
+        filterGraph.setBounds (graphArea.reduced (2, 2));
     }
 
     //== FX page: banner + five symmetric rack columns =======================
@@ -870,13 +891,19 @@ void FMSynthAudioProcessorEditor::resized()
                 juce::jlimit (36, 110, juce::roundToInt (inner.getHeight() * 0.30f))));
             inner.removeFromBottom (6);
 
-            auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
+            // Narrow rack cards: give every toggle a row wide enough for its
+            // caption instead of squeezing four controls into one strip.
+            const int rowH = juce::jlimit (20, 24, inner.getHeight() / 10);
 
-            const int toggleW = strip.getWidth() / 4;
-            delayToggles[0]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
-            delayToggles[1]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
-            delayToggles[2]->setBounds (strip.removeFromLeft (toggleW).reduced (1, 0));
-            delayChoices[0]->setBounds (strip.reduced (1, 0));
+            auto row1 = inner.removeFromTop (rowH);
+            const int halfW = row1.getWidth() / 2;
+            delayToggles[0]->setBounds (row1.removeFromLeft (halfW).reduced (1, 0));
+            delayChoices[0]->setBounds (row1.reduced (1, 0));
+            inner.removeFromTop (4);
+
+            delayToggles[1]->setBounds (inner.removeFromTop (rowH).reduced (1, 0));
+            inner.removeFromTop (4);
+            delayToggles[2]->setBounds (inner.removeFromTop (rowH).reduced (1, 0));
             inner.removeFromTop (4);
 
             const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
@@ -937,14 +964,15 @@ void FMSynthAudioProcessorEditor::resized()
         {
             auto inner = eqCard.getContentBounds();
 
-            auto curveRow = inner.removeFromTop (juce::jlimit (40, 90,
+                        auto curveRow = inner.removeFromTop (juce::jlimit (40, 90,
                                                                juce::roundToInt (inner.getHeight() * 0.28f)));
-            auto toggleArea = curveRow.removeFromRight (
-                juce::jlimit (56, 76, juce::roundToInt (curveRow.getWidth() * 0.12f)));
 
-            eqToggles[0]->setBounds (toggleArea.withSizeKeepingCentre (
-                toggleArea.getWidth(), juce::jmin (toggleArea.getHeight(), 24)));
             eqCurve.setBounds (curveRow.reduced (0, 2));
+            inner.removeFromTop (4);
+
+            // BYPASS gets its own full-width row so the label is never clipped.
+            eqToggles[0]->setBounds (inner.removeFromTop (
+                juce::jlimit (20, 24, inner.getHeight() / 10)).reduced (1, 0));
             inner.removeFromTop (4);
 
             const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
