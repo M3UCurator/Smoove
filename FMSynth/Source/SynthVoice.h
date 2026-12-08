@@ -145,6 +145,7 @@ private:
         std::atomic<float>* glideTime    { nullptr };
         std::atomic<float>* modDest      { nullptr };
         std::atomic<float>* modDestAmt   { nullptr };
+        std::atomic<float>* a4Tuning     { nullptr };
     };
 
     void resetFilters();

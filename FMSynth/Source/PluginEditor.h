@@ -272,26 +272,45 @@ private:
 
         void paint (juce::Graphics& g) override
         {
+            auto r = getLocalBounds();
+            auto topLine = r.removeFromTop (juce::roundToInt ((float) r.getHeight() * 0.52f));
+
             g.setColour (smoove::ui::Palette::textPrimary);
             g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
             g.drawText ("BPM " + juce::String (proc.getCurrentBpm(), 1),
-                        getLocalBounds(), juce::Justification::centredRight, false);
+                        topLine, juce::Justification::centredRight, false);
+
+            g.setColour (smoove::ui::Palette::textSecondary);
+            g.setFont (juce::Font (juce::FontOptions (10.0f)));
+            g.drawText ("A4 " + juce::String (currentA4(), 1) + " Hz",
+                        r, juce::Justification::centredRight, false);
         }
 
     private:
+        float currentA4() const
+        {
+            if (auto* p = proc.apvts.getRawParameterValue ("a4_tuning"))
+                return p->load();
+
+            return 440.0f;
+        }
+
         void timerCallback() override
         {
             const auto bpm = proc.getCurrentBpm();
+            const auto a4 = currentA4();
 
-            if (bpm != lastBpm && isShowing())
+            if (isShowing() && (bpm != lastBpm || a4 != lastA4))
             {
                 lastBpm = bpm;
+                lastA4 = a4;
                 repaint();
             }
         }
 
         FMSynthAudioProcessor& proc;
         double lastBpm = -1.0;
+        float  lastA4  = -1.0f;
     };
 
     struct WavePreview : public juce::Component, private juce::Timer

@@ -53,7 +53,7 @@ struct ValueFormat
         if (paramId == "eqMidQ")
             return Kind::ratio;
 
-        if (paramId == "lfo_rate" || paramId == "chorusRate")
+        if (paramId == "lfo_rate" || paramId == "chorusRate" || paramId == "a4_tuning")
             return Kind::rate;
 
         if (paramId.endsWith ("_attack") || paramId.endsWith ("_decay")

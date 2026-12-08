@@ -130,6 +130,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
     addFloat  ("glide_time", "Glide", makeRange (0.0f, 2000.0f, 250.0f), 80.0f, "ms");
     addBool   ("glide_legato", "Glide Legato", true);
 
+    //== Tuning ===============================================================
+    addFloat  ("a4_tuning", "A4 Reference", makeRange (415.0f, 466.0f), 440.0f, "Hz");
+
         //== Master tone / stereo width ==========================================
     addFloat ("master_tone", "Tone", makeRange (-1.0f, 1.0f), 0.0f);
     addFloat ("master_width", "Width", makeRange (0.0f, 2.0f), 1.0f);

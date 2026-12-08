@@ -342,6 +342,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
         addMacro ("unison_spread", "SPREAD");
         addMacro ("glide_time", "GLIDE");
         addMacro ("vel_sens", "VELOCITY");
+        addMacro ("a4_tuning", "A4");
     }
 
     //== Graph cards =========================================================
@@ -939,7 +940,7 @@ void FMSynthAudioProcessorEditor::resized()
         fxTab.setBounds (tabs.withSizeKeepingCentre (36, 24));
         top.removeFromLeft (6);
 
-        bpmArea = top.removeFromRight (72);
+        bpmArea = top.removeFromRight (84);
         top.removeFromRight (6);
 
         const int meterW = juce::jlimit (44, 70, juce::roundToInt (top.getWidth() * 0.1f));
@@ -1229,12 +1230,12 @@ void FMSynthAudioProcessorEditor::resized()
     //== Macro strip =========================================================
     {
         auto macros = wb.macroStrip.withTrimmedLeft (12).reduced (4, 2);
-        const int slots = 5;
+        const int slots = 1 + macroKnobs.size();
         const int slotW = juce::jmax (24, macros.getWidth() / slots);
 
         unisonChoice[0]->setBounds (macros.removeFromLeft (slotW).reduced (2, 0));
 
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < macroKnobs.size(); ++i)
             macroKnobs[i]->setBounds (macros.removeFromLeft (slotW).reduced (2, 0));
     }
 

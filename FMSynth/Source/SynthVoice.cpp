@@ -57,6 +57,7 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     params.glideTime    = p ("glide_time");
     params.modDest      = p ("mod_dest");
     params.modDestAmt   = p ("mod_dest_amt");
+    params.a4Tuning     = p ("a4_tuning");
 
     modMatrix.cacheParameters (apvts);
 }
@@ -249,6 +250,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         oscFineRatio[i] = std::exp2 (params.oscFine[i]->load() / 1200.0f);
     }
 
+    // Global A4 reference: every oscillator tracks the tuning ratio.
+    const double tuningRatio = (double) params.a4Tuning->load() / 440.0;
+
     const float fm21Base = params.fm21->load();
     const float fm32Base = params.fm32->load();
     const float fm31Base = params.fm31->load();
@@ -394,7 +398,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
                                           + modPitchSemis) / 12.0f);
         }
 
-        const double freq = currentFreq * (double) pitchRatioHeld;
+        const double freq = currentFreq * tuningRatio * (double) pitchRatioHeld;
 
         // The mod envelope can still drive one selectable destination.
         const float modFmScale = modDestIndex == 3
