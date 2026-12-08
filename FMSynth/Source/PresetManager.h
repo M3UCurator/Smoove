@@ -2,8 +2,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "SynthPresets.h"
+
 //==============================================================================
-/** Factory patches plus XML user presets stored in the user application data folder. */
+/** Factory patches (a 64-slot, category-prefixed bank) plus XML user presets
+    stored in the user application data folder. */
 class PresetManager
 {
 public:
@@ -23,6 +26,14 @@ public:
     /** Restores the preset identity (not the parameters, which the caller has
         already applied) from a host/session state tree. */
     void restoreFromState (const juce::ValueTree& tree);
+
+    /** When enabled, presets are presented grouped by their standard category
+        prefix (BAS, KEY, BEL, ...) instead of bank order. */
+    void setGroupByCategory (bool shouldGroup) noexcept  { groupByCategory = shouldGroup; }
+    bool isGroupedByCategory() const noexcept            { return groupByCategory; }
+
+    /** Preset indices in the order they should be shown in the browser. */
+    juce::Array<int> getDisplayOrder() const;
 
     int getCurrentPresetIndex() const noexcept  { return currentIndex; }
     juce::String getCurrentPresetName() const   { return currentName.isNotEmpty() ? currentName
@@ -49,6 +60,7 @@ private:
     int  factoryCount = 0;
     int  currentIndex = 0;
     bool currentIsUser = false;
+    bool groupByCategory = false;
 
     // Authoritative display name: may be a session's saved name that no longer
     // matches a factory/user preset (a custom, unsaved patch).

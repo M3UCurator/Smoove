@@ -545,6 +545,9 @@ private:
     void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override;
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
 
+    /** Maps a browser row to its preset index in the current display order. */
+    int presetIndexForRow (int row) const;
+
     //== Helpers =============================================================
     void refreshPresetBox();
     void showSavePresetDialog();
@@ -621,7 +624,8 @@ private:
     juce::ComboBox presetBox;
     juce::ListBox presetList { "Presets", this };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },
-                     savePreset { "Save" }, deletePreset { "Del" };
+                     savePreset { "Save" }, deletePreset { "Del" },
+                     groupPreset { "CAT" };
 
     juce::TextButton synthTab { "SYNTH" }, fxTab { "FX" };
     juce::ComboBox uiScaleBox;

@@ -207,12 +207,34 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     presetBox.onChange = [this]
     {
-        if (! updatingPresetBox)
-            processor.setCurrentProgram (presetBox.getSelectedId() - 1);
+        if (updatingPresetBox)
+            return;
+
+        const auto order = processor.presetManager.getDisplayOrder();
+        const int position = presetBox.getSelectedId() - 1;
+
+        if (juce::isPositiveAndBelow (position, order.size()))
+            processor.setCurrentProgram (order[position]);
     };
 
-    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset })
+    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset, &groupPreset })
         content.addAndMakeVisible (*button);
+
+    groupPreset.setClickingTogglesState (true);
+    groupPreset.setTitle ("Group presets by category");
+    groupPreset.setDescription ("Group presets by their standard category prefix");
+    groupPreset.onClick = [this]
+    {
+        processor.presetManager.setGroupByCategory (groupPreset.getToggleState());
+
+        if (sizeStore != nullptr)
+        {
+            sizeStore->setValue ("groupPresetsByCategory", groupPreset.getToggleState());
+            sizeStore->saveIfNeeded();
+        }
+
+        refreshPresetBox();
+    };
 
     presetBox.setTitle ("Preset");
     presetBox.setDescription ("Preset - choose from the list");
@@ -223,8 +245,21 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     savePreset.setTitle ("Save preset");
     deletePreset.setTitle ("Delete preset");
 
-    prevPreset.onClick = [this] { processor.presetManager.previousPreset(); processor.notifyPresetChanged(); refreshPresetBox(); };
-    nextPreset.onClick = [this] { processor.presetManager.nextPreset(); processor.notifyPresetChanged(); refreshPresetBox(); };
+    auto stepPreset = [this] (int delta)
+    {
+        const auto order = processor.presetManager.getDisplayOrder();
+
+        if (order.isEmpty())
+            return;
+
+        int position = order.indexOf (processor.presetManager.getCurrentPresetIndex());
+        position = (juce::jmax (0, position) + delta + order.size()) % order.size();
+        processor.setCurrentProgram (order[position]);
+        refreshPresetBox();
+    };
+
+    prevPreset.onClick = [stepPreset] { stepPreset (-1); };
+    nextPreset.onClick = [stepPreset] { stepPreset (1); };
     savePreset.onClick = [this] { showSavePresetDialog(); };
     deletePreset.onClick = [this] { showDeletePresetDialog(); };
 
@@ -300,6 +335,11 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     const int savedScale = sizeStore->getIntValue ("uiScale", 100);
     uiScalePercent = (savedScale == 50 || savedScale == 75 || savedScale == 90) ? savedScale : 100;
     uiScaleBox.setSelectedId (scaleIdForPercent (uiScalePercent), juce::dontSendNotification);
+
+    const bool savedGroup = sizeStore->getBoolValue ("groupPresetsByCategory", false);
+    groupPreset.setToggleState (savedGroup, juce::dontSendNotification);
+    processor.presetManager.setGroupByCategory (savedGroup);
+    refreshPresetBox();
 
     const float scale = (float) uiScalePercent / 100.0f;
     const int minW = juce::roundToInt (900 * scale);
@@ -451,7 +491,14 @@ void FMSynthAudioProcessorEditor::applyUiScale (int percent)
 //==============================================================================
 int FMSynthAudioProcessorEditor::getNumRows()
 {
-    return processor.presetManager.getNumPresets();
+    return processor.presetManager.getDisplayOrder().size();
+}
+
+int FMSynthAudioProcessorEditor::presetIndexForRow (int row) const
+{
+    const auto order = processor.presetManager.getDisplayOrder();
+    return juce::isPositiveAndBelow (row, order.size()) ? order[row]
+                                                        : processor.presetManager.getCurrentPresetIndex();
 }
 
 void FMSynthAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
@@ -469,8 +516,8 @@ void FMSynthAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
     g.setColour (selected ? smoove::ui::Palette::accentTeal
                           : smoove::ui::Palette::textPrimary);
     g.setFont (juce::Font (juce::FontOptions (11.0f)));
-    g.drawText (processor.presetManager.getPresetName (row), 10, 0, width - 16, height,
-                juce::Justification::centredLeft, true);
+    g.drawText (processor.presetManager.getPresetName (presetIndexForRow (row)),
+                10, 0, width - 16, height, juce::Justification::centredLeft, true);
 }
 
 void FMSynthAudioProcessorEditor::listBoxItemClicked (int row, const juce::MouseEvent&)
@@ -478,7 +525,7 @@ void FMSynthAudioProcessorEditor::listBoxItemClicked (int row, const juce::Mouse
     if (row < 0 || row >= getNumRows())
         return;
 
-    processor.setCurrentProgram (row);
+    processor.setCurrentProgram (presetIndexForRow (row));
     refreshPresetBox();
 }
 
@@ -487,15 +534,20 @@ void FMSynthAudioProcessorEditor::refreshPresetBox()
 {
     updatingPresetBox = true;
 
+    const auto order = processor.presetManager.getDisplayOrder();
+
     presetBox.clear (juce::dontSendNotification);
-    presetBox.addItemList (processor.presetManager.getPresetNames(), 1);
-    presetBox.setSelectedId (processor.presetManager.getCurrentPresetIndex() + 1,
-                             juce::dontSendNotification);
+
+    for (int position = 0; position < order.size(); ++position)
+        presetBox.addItem (processor.presetManager.getPresetName (order[position]), position + 1);
+
+    const int currentRow = juce::jmax (0, order.indexOf (processor.presetManager.getCurrentPresetIndex()));
+    presetBox.setSelectedId (currentRow + 1, juce::dontSendNotification);
 
     updatingPresetBox = false;
 
     presetList.updateContent();
-    presetList.selectRow (processor.presetManager.getCurrentPresetIndex());
+    presetList.selectRow (currentRow);
 }
 
 void FMSynthAudioProcessorEditor::showSavePresetDialog()
@@ -631,6 +683,8 @@ void FMSynthAudioProcessorEditor::resized()
         savePreset.setBounds (top.removeFromLeft (42));
         top.removeFromLeft (2);
         deletePreset.setBounds (top.removeFromLeft (38));
+        top.removeFromLeft (2);
+        groupPreset.setBounds (top.removeFromLeft (36));
         top.removeFromLeft (6);
 
         uiScaleBox.setBounds (top.removeFromLeft (62).withSizeKeepingCentre (
