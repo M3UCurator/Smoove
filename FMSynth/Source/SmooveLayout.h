@@ -96,7 +96,9 @@ struct WorkstationBounds
         out.keyboardBar = bounds.removeFromBottom(64);
         bounds.removeFromBottom(gap);
 
-        out.macroStrip = bounds.removeFromBottom(38);
+        // Tall enough for the macro knobs to keep their text-box read-outs
+        // without squeezing the rotary down to a sliver.
+        out.macroStrip = bounds.removeFromBottom(52);
         bounds.removeFromBottom(gap);
 
         const int totalW = bounds.getWidth();

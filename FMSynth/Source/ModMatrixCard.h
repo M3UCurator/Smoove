@@ -64,8 +64,8 @@ namespace smoove::ui
 
         void resized() override
         {
-            // At the 900x620 minimum the MOD MATRIX card content is about
-            // 258x112, so this leaves four 23px rows plus gaps with slack.
+            // At the 900x620 minimum the MOD MATRIX card content is 258x108,
+            // so this leaves four 22px rows plus gaps with slack.
             auto area = getLocalBounds().reduced (2, 1);
 
             const int gap = 3;
