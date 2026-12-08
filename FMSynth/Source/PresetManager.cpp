@@ -25,8 +25,11 @@ namespace
 }
 
 //==============================================================================
-PresetManager::PresetManager (juce::AudioProcessorValueTreeState& stateToUse)
-    : apvts (stateToUse)
+PresetManager::PresetManager (juce::AudioProcessorValueTreeState& stateToUse,
+                              juce::File presetDirectory)
+    : apvts (stateToUse),
+      presetDir (presetDirectory.getFullPathName().isNotEmpty() ? presetDirectory
+                                                                : getPresetDirectory())
 {
     factoryCount = (int) SynthPresets::kFactoryPresets.size();
     rescanUserPresets();
@@ -57,7 +60,7 @@ void PresetManager::rescanUserPresets()
     userFiles.clear();
     userNames.clear();
 
-    auto dir = getPresetDirectory();
+    auto dir = presetDir;
     if (! dir.isDirectory())
         return;
 
@@ -248,7 +251,7 @@ void PresetManager::previousPreset()
 
 bool PresetManager::saveUserPreset (const juce::String& name)
 {
-    auto dir = getPresetDirectory();
+    auto dir = presetDir;
 
     if (! dir.isDirectory() && ! dir.createDirectory().wasOk())
         return false;

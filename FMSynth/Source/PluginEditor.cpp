@@ -1096,23 +1096,38 @@ void FMSynthAudioProcessorEditor::resized()
         driveCard.setBounds  (cols[3]);
         masterCard.setBounds (cols[4]);
 
+        // One standard dial size and a shared rhythm across the whole rack.
+        // Each card divides its full content height into its knob rows, so no
+        // card is left with a dead band at the bottom, and every knob is placed
+        // at the same compact "caption + dial + read-out" height so the value
+        // never drifts away from its dial.
+        constexpr int rowGap    = 8;
+        constexpr int colGap    = 8;
+        constexpr int choiceH   = 24;
+        constexpr int maxDialPx = 52;
+        constexpr int knobH     = maxDialPx + 3 * 9 + 8;
+
+        auto knobCell = [knobH] (juce::Rectangle<int> cell)
+        {
+            return cell.withSizeKeepingCentre (cell.getWidth(),
+                                               juce::jmin (cell.getHeight(), knobH)).reduced (1, 0);
+        };
+
         //== Chorus ==========================================================
         {
             auto inner = chorusCard.getContentBounds();
-            auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
-            chorusChoices[0]->setBounds (strip.removeFromRight (
-                juce::jlimit (80, 120, juce::roundToInt (strip.getWidth() * 0.28f))).reduced (2, 0));
-            inner.removeFromTop (4);
+            chorusChoices[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
+            inner.removeFromTop (rowGap);
 
-            const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
+            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
 
-            for (int row = 0; row < 2; ++row)
+            for (int row = 0; row < 3; ++row)
             {
-                const auto slots = smoove::ui::splitHorizontal<3> (knobRows[(size_t) row], 4);
+                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
 
-                for (int col = 0; col < 3; ++col)
-                    chorusKnobs[row * 3 + col]->setBounds (slots[(size_t) col].reduced (1, 0));
+                for (int col = 0; col < 2; ++col)
+                    chorusKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
             }
         }
 
@@ -1120,66 +1135,68 @@ void FMSynthAudioProcessorEditor::resized()
         {
             auto inner = delayCard.getContentBounds();
 
-            // Narrow rack cards: give every toggle a row wide enough for its
-            // caption instead of squeezing four controls into one strip.
-            const int rowH = juce::jlimit (20, 24, inner.getHeight() / 10);
+            auto strip = inner.removeFromTop (choiceH);
+            delayToggles[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (1, 0));
+            delayChoices[0]->setBounds (strip.reduced (1, 0));
+            inner.removeFromTop (6);
 
-            auto row1 = inner.removeFromTop (rowH);
-            const int halfW = row1.getWidth() / 2;
-            delayToggles[0]->setBounds (row1.removeFromLeft (halfW).reduced (1, 0));
-            delayChoices[0]->setBounds (row1.reduced (1, 0));
-            inner.removeFromTop (4);
+            auto toggleRow = inner.removeFromTop (choiceH);
+            delayToggles[1]->setBounds (toggleRow.removeFromLeft (toggleRow.getWidth() / 2).reduced (1, 0));
+            delayToggles[2]->setBounds (toggleRow.reduced (1, 0));
+            inner.removeFromTop (rowGap);
 
-            delayToggles[1]->setBounds (inner.removeFromTop (rowH).reduced (1, 0));
-            inner.removeFromTop (4);
-            delayToggles[2]->setBounds (inner.removeFromTop (rowH).reduced (1, 0));
-            inner.removeFromTop (4);
+            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
 
-            const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
-            const auto firstRow = smoove::ui::splitHorizontal<3> (knobRows[0], 4);
-            const auto secondRow = smoove::ui::splitHorizontal<2> (knobRows[1], 4);
+            for (int row = 0; row < 2; ++row)
+            {
+                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
 
-            for (int col = 0; col < 3; ++col)
-                delayKnobs[col]->setBounds (firstRow[(size_t) col].reduced (1, 0));
+                for (int col = 0; col < 2; ++col)
+                    delayKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
+            }
 
-            for (int col = 0; col < 2; ++col)
-                delayKnobs[3 + col]->setBounds (secondRow[(size_t) col].reduced (1, 0));
+            // Odd knob out: centred in the last row so it keeps the same dial size.
+            auto lastRow = rows[2];
+            lastRow = lastRow.withSizeKeepingCentre (lastRow.getWidth() / 2, lastRow.getHeight());
+            delayKnobs[4]->setBounds (knobCell (lastRow));
         }
 
-        //== Saturation ======================================================
+        //== Saturation: drive/tone on top, mix/bias below ===================
         {
             auto inner = driveCard.getContentBounds();
 
-            auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
-
+            auto strip = inner.removeFromTop (choiceH);
             satChoices[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (2, 0));
             satChoices[1]->setBounds (strip.reduced (2, 0));
-            inner.removeFromTop (4);
+            inner.removeFromTop (rowGap);
 
-            const auto slots = smoove::ui::splitHorizontal<4> (inner, 4);
+            const auto rows = smoove::ui::splitVertical<2> (inner, rowGap);
 
-            for (int i = 0; i < 4; ++i)
-                satKnobs[i]->setBounds (slots[(size_t) i].reduced (1, 0));
+            for (int row = 0; row < 2; ++row)
+            {
+                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
+
+                for (int col = 0; col < 2; ++col)
+                    satKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
+            }
         }
 
         //== Master output ===================================================
         {
             auto inner = masterCard.getContentBounds();
 
-            auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
-
             // CLIP is the only control on this strip, so it fills the row.
-            masterToggles[0]->setBounds (strip.reduced (2, 0));
-            inner.removeFromTop (4);
+            masterToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
+            inner.removeFromTop (rowGap);
 
-            const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
+            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
 
-            for (int row = 0; row < 2; ++row)
+            for (int row = 0; row < 3; ++row)
             {
-                const auto slots = smoove::ui::splitHorizontal<3> (knobRows[(size_t) row], 4);
+                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
 
-                for (int col = 0; col < 3; ++col)
-                    masterKnobs[row * 3 + col]->setBounds (slots[(size_t) col].reduced (1, 0));
+                for (int col = 0; col < 2; ++col)
+                    masterKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
             }
         }
 
@@ -1187,25 +1204,23 @@ void FMSynthAudioProcessorEditor::resized()
         {
             auto inner = eqCard.getContentBounds();
 
-                        auto curveRow = inner.removeFromTop (juce::jlimit (40, 90,
-                                                               juce::roundToInt (inner.getHeight() * 0.28f)));
+            // Two standard knob rows sit on the floor of the card; the response
+            // curve takes whatever height is left instead of leaving a gap.
+            const auto rows = smoove::ui::splitVertical<2> (inner.removeFromBottom (knobH * 2 + rowGap),
+                                                           rowGap);
+            inner.removeFromBottom (rowGap);
+            const auto bypassRow = inner.removeFromBottom (choiceH);
+            inner.removeFromBottom (rowGap);
 
-            eqCurve.setBounds (curveRow.reduced (0, 2));
-            inner.removeFromTop (4);
-
-            // BYPASS gets its own full-width row so the label is never clipped.
-            eqToggles[0]->setBounds (inner.removeFromTop (
-                juce::jlimit (20, 24, inner.getHeight() / 10)).reduced (1, 0));
-            inner.removeFromTop (4);
-
-            const auto knobRows = smoove::ui::splitVertical<2> (inner, 4);
+            eqCurve.setBounds (inner.reduced (0, 2));
+            eqToggles[0]->setBounds (bypassRow.reduced (1, 0));
 
             for (int row = 0; row < 2; ++row)
             {
-                const auto slots = smoove::ui::splitHorizontal<4> (knobRows[(size_t) row], 4);
+                const auto slots = smoove::ui::splitHorizontal<4> (rows[(size_t) row], 4);
 
                 for (int col = 0; col < 4; ++col)
-                    eqKnobs[row * 4 + col]->setBounds (slots[(size_t) col].reduced (1, 0));
+                    eqKnobs[row * 4 + col]->setBounds (knobCell (slots[(size_t) col]));
             }
         }
     }

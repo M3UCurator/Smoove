@@ -4,8 +4,10 @@
 #include <cmath>
 #include <cstdio>
 
+#include "PresetManager.h"
 #include "SmooveEq.h"
 #include "SmooveFormat.h"
+#include "SmooveParameters.h"
 #include "SynthVoice.h"
 
 namespace
@@ -34,6 +36,95 @@ namespace
     bool near (double a, double b, double tolerance = 1.0e-4)
     {
         return std::abs (a - b) <= tolerance;
+    }
+
+    //== Offline harness ======================================================
+    struct TestProcessor : juce::AudioProcessor
+    {
+        TestProcessor()
+            : AudioProcessor (BusesProperties().withOutput ("Output",
+                                                            juce::AudioChannelSet::stereo(), true))
+        {
+        }
+
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+
+        juce::AudioProcessorEditor* createEditor() override          { return nullptr; }
+        bool hasEditor() const override                              { return false; }
+        const juce::String getName() const override                  { return "SmooveTests"; }
+        bool acceptsMidi() const override                            { return true; }
+        bool producesMidi() const override                           { return false; }
+        bool isMidiEffect() const override                           { return false; }
+        double getTailLengthSeconds() const override                 { return 0.0; }
+        int getNumPrograms() override                                { return 1; }
+        int getCurrentProgram() override                             { return 0; }
+        void setCurrentProgram (int) override                        {}
+        const juce::String getProgramName (int) override             { return {}; }
+        void changeProgramName (int, const juce::String&) override   {}
+        void getStateInformation (juce::MemoryBlock&) override       {}
+        void setStateInformation (const void*, int) override         {}
+        bool isBusesLayoutSupported (const BusesLayout&) const override { return true; }
+    };
+
+    void setParameter (juce::AudioProcessorValueTreeState& apvts, const char* id, float plain)
+    {
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (id)))
+        {
+            const auto& range = p->getNormalisableRange();
+            p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (plain)));
+        }
+    }
+
+    float parameterValue (juce::AudioProcessorValueTreeState& apvts, const char* id)
+    {
+        if (auto* p = apvts.getRawParameterValue (id))
+            return p->load();
+
+        return -1.0f;
+    }
+
+    /** Renders one held sine note and estimates its frequency from rising
+        zero crossings, so the test hears the pitch the voice actually plays. */
+    double renderedPitchHz (float a4Hz, int midiNote)
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        setParameter (apvts, "a4_tuning", a4Hz);
+        setParameter (apvts, "unison_detune", 0.0f);
+        setParameter (apvts, "filter_cutoff", 20000.0f);
+        setParameter (apvts, "amp_attack", 0.001f);
+        setParameter (apvts, "amp_sustain", 1.0f);
+
+        SynthVoice voice;
+        voice.cacheParameters (apvts);
+        voice.prepare (48000.0, 512);
+
+        juce::Synthesiser synth;
+        synth.addVoice (&voice);
+        synth.addSound (new SynthSound());
+        synth.setCurrentPlaybackSampleRate (48000.0);
+        synth.noteOn (1, midiNote, 1.0f);
+
+        constexpr int numSamples = 96000;
+        constexpr int skipSamples = 2400;
+
+        juce::AudioBuffer<float> buffer (2, numSamples);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        synth.renderNextBlock (buffer, midi, 0, numSamples);
+
+        const auto* data = buffer.getReadPointer (0);
+        int crossings = 0;
+
+        for (int i = skipSamples + 1; i < numSamples; ++i)
+            if (data[i - 1] <= 0.0f && data[i] > 0.0f)
+                ++crossings;
+
+        return (double) crossings * 48000.0 / (double) (numSamples - skipSamples);
     }
 }
 
@@ -124,6 +215,98 @@ int main()
     check (near (mid.magnitudeDb (48000.0, 1200.0), -1.0, 0.2), "eq mid cut");
     check (near (high.magnitudeDb (48000.0, 19000.0), 2.0, 0.6), "eq high shelf lift");
     check (near (mid.magnitudeDb (48000.0, 20.0), 0.0, 0.5), "eq bands stay local");
+
+    //== A4 reference tuning =================================================
+    const double a4At440 = renderedPitchHz (440.0f, 69);
+    const double a4At466 = renderedPitchHz (466.0f, 69);
+
+    check (near (a4At440, 440.0, 2.0), "A4 note renders 440 Hz at A4=440");
+    check (near (a4At466, 466.0, 2.5), "A4 note renders 466 Hz at A4=466");
+    check (near (a4At466 / a4At440, 466.0 / 440.0, 0.005), "note pitch scales with A4/440");
+
+    const double middleC = renderedPitchHz (466.0f, 60);
+    check (near (middleC, 261.6255653 * 466.0 / 440.0, 1.5), "non-A note scales with A4/440");
+
+    //== A4 stays global across presets ======================================
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                       .getChildFile ("SmoovePresetTuningTests");
+        dir.deleteRecursively();
+        check (dir.createDirectory().wasOk(), "create preset test folder");
+
+        {
+            PresetManager presets (apvts, dir);
+
+            setParameter (apvts, "a4_tuning", 432.0f);
+            presets.loadPreset (1);
+            check (near (parameterValue (apvts, "a4_tuning"), 432.0, 0.05),
+                   "factory preset recall keeps session A4");
+
+            setParameter (apvts, "a4_tuning", 432.0f);
+            setParameter (apvts, "filter_cutoff", 1234.0f);
+            check (presets.saveUserPreset ("Tuning Regression"), "save user preset");
+
+            auto xml = juce::XmlDocument::parse (dir.getChildFile ("Tuning Regression.xml"));
+            check (xml != nullptr, "saved user preset parses");
+
+            if (xml != nullptr)
+            {
+                const auto tree = juce::ValueTree::fromXml (*xml);
+                check (! tree.getChildWithProperty ("id", "a4_tuning").isValid(),
+                       "saved user preset omits A4");
+                check (tree.getChildWithProperty ("id", "filter_cutoff").isValid(),
+                       "saved user preset keeps patch parameters");
+            }
+
+            setParameter (apvts, "a4_tuning", 444.0f);
+            const int userIndex = presets.getPresetNames().indexOf ("Tuning Regression");
+            check (userIndex >= 0, "saved user preset is listed");
+            presets.loadPreset (userIndex);
+            check (near (parameterValue (apvts, "a4_tuning"), 444.0, 0.05),
+                   "user preset recall keeps session A4");
+            check (near (parameterValue (apvts, "filter_cutoff"), 1234.0, 0.5),
+                   "user preset recall applies the patch");
+        }
+
+        // A preset written with an A4 field must not override the session value.
+        {
+            juce::ValueTree legacy ("PARAMETERS");
+            legacy.setProperty ("presetName", "Legacy Tuning", nullptr);
+            legacy.setProperty ("presetFormat", 2, nullptr);
+
+            auto addParam = [&legacy] (const char* id, double value)
+            {
+                juce::ValueTree child ("PARAM");
+                child.setProperty ("id", id, nullptr);
+                child.setProperty ("value", value, nullptr);
+                legacy.appendChild (child, nullptr);
+            };
+
+            addParam ("a4_tuning", 430.0);
+            addParam ("filter_cutoff", 2000.0);
+
+            auto xml = legacy.createXml();
+            check (xml != nullptr && xml->writeTo (dir.getChildFile ("Legacy Tuning.xml")),
+                   "write legacy preset with A4");
+
+            PresetManager presets (apvts, dir);
+            setParameter (apvts, "a4_tuning", 444.0f);
+
+            const int legacyIndex = presets.getPresetNames().indexOf ("Legacy Tuning");
+            check (legacyIndex >= 0, "legacy preset is listed");
+            presets.loadPreset (legacyIndex);
+            check (near (parameterValue (apvts, "a4_tuning"), 444.0, 0.05),
+                   "legacy preset A4 is ignored");
+            check (near (parameterValue (apvts, "filter_cutoff"), 2000.0, 0.5),
+                   "legacy preset still applies its patch");
+        }
+
+        dir.deleteRecursively();
+    }
 
     if (failures == 0)
         std::printf ("All Smoove DSP checks passed.\n");

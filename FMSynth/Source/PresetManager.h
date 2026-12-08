@@ -13,7 +13,10 @@ public:
     /** Presets (and host sessions) record this so future fields stay readable. */
     static constexpr int presetFormatVersion = 2;
 
-    explicit PresetManager (juce::AudioProcessorValueTreeState& stateToUse);
+    /** `presetDirectory` defaults to the user application-data folder; tests
+        pass a temporary directory so they never touch real user presets. */
+    explicit PresetManager (juce::AudioProcessorValueTreeState& stateToUse,
+                            juce::File presetDirectory = {});
 
     int getNumPresets() const;
     juce::StringArray getPresetNames() const;
@@ -54,6 +57,7 @@ private:
     int  findPresetIndexByName (const juce::String& name) const;
 
     juce::AudioProcessorValueTreeState& apvts;
+    juce::File presetDir;
 
     juce::StringArray userNames;
     juce::Array<juce::File> userFiles;

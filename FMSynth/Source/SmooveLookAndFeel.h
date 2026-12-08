@@ -85,10 +85,10 @@ public:
                            float rotaryEndAngle,
                            juce::Slider& slider) override
     {
+        // JUCE already excludes the text box from the rotary bounds, so
+        // reserving space here again would open a gap that grows with the
+        // knob's height. Keep the dial centred in its full drawing area.
         auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat();
-
-        if (slider.getTextBoxPosition() == juce::Slider::TextBoxBelow)
-            bounds.removeFromBottom (juce::jmin (16.0f, bounds.getHeight() * 0.28f));
 
         const float diameter = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 4.0f;
 
