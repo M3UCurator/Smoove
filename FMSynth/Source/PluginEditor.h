@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -257,6 +258,12 @@ private:
         void timerCallback() override  { repaint(); }
 
         FMSynthAudioProcessor& proc;
+    };
+
+    struct ModRowWatcher : public juce::Timer
+    {
+        std::function<void()> callback;
+        void timerCallback() override { if (callback != nullptr) callback(); }
     };
 
     struct TempoReadout : public juce::Component, private juce::Timer
@@ -587,7 +594,8 @@ private:
     //== Helpers =============================================================
     void refreshPresetBox();
     void refreshPresetFilter();
-    void addModulationRow (int destIndex);
+    void addModulationRow (int destIndex, int srcIndex, float depth01);
+    void updateAddModButtonState();
     void showSavePresetDialog();
     void showDeletePresetDialog();
 
@@ -676,6 +684,7 @@ private:
     WavePreview wavePreview { processor };
     PeakMeter   peakMeter   { processor };
     TempoReadout tempoReadout { processor };
+    ModRowWatcher modRowWatcher;
 
     ParamGraph ampGraph    { processor, ParamGraph::ampEnv };
     ParamGraph modGraph    { processor, ParamGraph::modEnv };

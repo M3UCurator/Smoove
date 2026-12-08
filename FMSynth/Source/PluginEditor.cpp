@@ -48,6 +48,125 @@ namespace
         options.storageFormat    = juce::PropertiesFile::storeAsXML;
         return options;
     }
+
+    /** Popup content for the MOD MATRIX "+" button. */
+    class AddModRowPanel : public juce::Component
+    {
+    public:
+        AddModRowPanel (juce::LookAndFeel* look,
+                        std::function<void (int, int, float)> addCallback)
+            : onAdd (std::move (addCallback))
+        {
+            setLookAndFeel (look);
+
+            title.setText ("ADD MODULATION", juce::dontSendNotification);
+            title.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+            title.setColour (juce::Label::textColourId, smoove::ui::Palette::accentTeal);
+            addAndMakeVisible (title);
+
+            for (auto* label : { &destLabel, &srcLabel, &depthLabel })
+            {
+                label->setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
+                label->setColour (juce::Label::textColourId, smoove::ui::Palette::textSecondary);
+                label->setJustificationType (juce::Justification::centredLeft);
+                addAndMakeVisible (*label);
+            }
+
+            destLabel.setText ("DEST", juce::dontSendNotification);
+            srcLabel.setText ("SOURCE", juce::dontSendNotification);
+            depthLabel.setText ("DEPTH", juce::dontSendNotification);
+
+            const auto& dests = smoove::dsp::modDestinationNames();
+
+            for (int i = 1; i < dests.size(); ++i)
+                destBox.addItem (dests[i], i);
+
+            destBox.setSelectedId (1, juce::dontSendNotification);
+            addAndMakeVisible (destBox);
+
+            srcBox.addItemList (smoove::dsp::modSourceNames(), 1);
+            srcBox.setSelectedId (1, juce::dontSendNotification);
+            addAndMakeVisible (srcBox);
+
+            depth.setSliderStyle (juce::Slider::LinearHorizontal);
+            depth.setRange (-100.0, 100.0, 1.0);
+            depth.setValue (50.0, juce::dontSendNotification);
+            depth.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 18);
+            depth.textFromValueFunction = [] (double v)
+            {
+                const int pct = juce::roundToInt (v);
+                return (pct > 0 ? "+" : "") + juce::String (pct) + "%";
+            };
+            depth.updateText();
+            addAndMakeVisible (depth);
+
+            addBtn.onClick = [this]
+            {
+                if (onAdd != nullptr)
+                    onAdd (destBox.getSelectedId(), srcBox.getSelectedId() - 1,
+                           (float) (depth.getValue() / 100.0));
+
+                dismiss();
+            };
+
+            cancelBtn.onClick = [this] { dismiss(); };
+            addAndMakeVisible (addBtn);
+            addAndMakeVisible (cancelBtn);
+
+            setSize (266, 178);
+        }
+
+        ~AddModRowPanel() override { setLookAndFeel (nullptr); }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto b = getLocalBounds().toFloat();
+            g.setColour (smoove::ui::Palette::cardBg);
+            g.fillRoundedRectangle (b, 5.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.0f);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12);
+
+            title.setBounds (r.removeFromTop (16));
+            r.removeFromTop (8);
+
+            auto row = [&r] (juce::Label& label, juce::Component& control)
+            {
+                auto line = r.removeFromTop (26);
+                label.setBounds (line.removeFromLeft (56));
+                control.setBounds (line.reduced (0, 2));
+                r.removeFromTop (6);
+            };
+
+            row (destLabel, destBox);
+            row (srcLabel, srcBox);
+            row (depthLabel, depth);
+
+            r.removeFromTop (8);
+            auto buttons = r.removeFromTop (24);
+            addBtn.setBounds (buttons.removeFromRight (76));
+            buttons.removeFromRight (8);
+            cancelBtn.setBounds (buttons.removeFromRight (76));
+        }
+
+    private:
+        void dismiss()
+        {
+            if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                box->dismiss();
+        }
+
+        std::function<void (int, int, float)> onAdd;
+
+        juce::Label title, destLabel, srcLabel, depthLabel;
+        juce::ComboBox destBox, srcBox;
+        juce::Slider depth;
+        juce::TextButton addBtn { "Add" }, cancelBtn { "Cancel" };
+    };
 }
 
 //==============================================================================
@@ -131,20 +250,29 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addModButton.setTooltip ("Add modulation");
     addModButton.onClick = [this]
     {
-        juce::PopupMenu menu;
-        const auto& dests = smoove::dsp::modDestinationNames();
+        if (! addModButton.isEnabled())
+            return;
 
-        for (int i = 1; i < dests.size(); ++i)
-            menu.addItem (i + 1, dests[i]);
+        juce::Component::SafePointer<FMSynthAudioProcessorEditor> safe (this);
 
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addModButton),
-                            [this] (int result)
-                            {
-                                if (result > 0)
-                                    addModulationRow (result - 1);
-                            });
+        auto panel = std::make_unique<AddModRowPanel> (
+            &lnf,
+            [safe] (int dest, int src, float depth)
+            {
+                if (safe != nullptr)
+                    safe->addModulationRow (dest, src, depth);
+            });
+
+        juce::CallOutBox::launchAsynchronously (
+            std::move (panel),
+            getLocalArea (&addModButton, addModButton.getLocalBounds()),
+            this);
     };
     modCard.addAndMakeVisible (addModButton);
+
+    modRowWatcher.callback = [this] { updateAddModButtonState(); };
+    modRowWatcher.startTimerHz (4);
+    updateAddModButtonState();
 
     //== Envelopes ===========================================================
     addKnob ("amp_attack", "ATTACK", ampKnobs, ampEnvCard);
@@ -491,6 +619,7 @@ void FMSynthAudioProcessorEditor::timerCallback()
 void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     refreshPresetBox();
+    updateAddModButtonState();
 }
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
@@ -571,11 +700,13 @@ void FMSynthAudioProcessorEditor::refreshPresetFilter()
     }
 }
 
-void FMSynthAudioProcessorEditor::addModulationRow (int destIndex)
+void FMSynthAudioProcessorEditor::addModulationRow (int destIndex, int srcIndex, float depth01)
 {
     const auto& dests = smoove::dsp::modDestinationNames();
+    const auto& sources = smoove::dsp::modSourceNames();
 
-    if (! juce::isPositiveAndBelow (destIndex, dests.size()))
+    if (! juce::isPositiveAndBelow (destIndex, dests.size())
+         || ! juce::isPositiveAndBelow (srcIndex, sources.size()))
         return;
 
     for (int i = 1; i <= 4; ++i)
@@ -591,13 +722,35 @@ void FMSynthAudioProcessorEditor::addModulationRow (int destIndex)
         dest->setValueNotifyingHost (dest->convertTo0to1 ((float) destIndex));
 
         if (auto* src = processor.apvts.getParameter ("modSrc" + suffix))
-            src->setValueNotifyingHost (src->convertTo0to1 (0.0f)); // LFO 1
+            src->setValueNotifyingHost (src->convertTo0to1 ((float) srcIndex));
 
         if (auto* depth = processor.apvts.getParameter ("modDepth" + suffix))
-            depth->setValueNotifyingHost (depth->convertTo0to1 (0.5f));
+            depth->setValueNotifyingHost (depth->convertTo0to1 (juce::jlimit (-1.0f, 1.0f, depth01)));
 
+        updateAddModButtonState();
         return;
     }
+}
+
+void FMSynthAudioProcessorEditor::updateAddModButtonState()
+{
+    bool hasFreeRow = false;
+
+    for (int i = 1; i <= 4 && ! hasFreeRow; ++i)
+    {
+        auto* dest = dynamic_cast<juce::AudioParameterChoice*> (
+            processor.apvts.getParameter ("modDest" + juce::String (i)));
+
+        hasFreeRow = (dest != nullptr && dest->getIndex() == 0);
+    }
+
+    if (addModButton.isEnabled() == hasFreeRow)
+        return;
+
+    addModButton.setEnabled (hasFreeRow);
+    addModButton.setAlpha (hasFreeRow ? 1.0f : 0.35f);
+    addModButton.setTooltip (hasFreeRow ? "Add modulation"
+                                        : "All four modulation rows are in use");
 }
 
 void FMSynthAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
