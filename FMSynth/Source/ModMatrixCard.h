@@ -50,7 +50,7 @@ namespace smoove::ui
 
                 r.valueLabel.setJustificationType (juce::Justification::centredRight);
                 r.valueLabel.setColour (juce::Label::textColourId, Palette::accentTeal);
-                r.valueLabel.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+                r.valueLabel.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
                 addAndMakeVisible (r.valueLabel);
 
                 r.srcAttach = std::make_unique<ComboAttach> (apvts, "modSrc" + idx, r.sourceBox);
@@ -64,9 +64,11 @@ namespace smoove::ui
 
         void resized() override
         {
-            auto area = getLocalBounds().reduced (2, 2);
+            // At the 900x620 minimum the MOD MATRIX card content is about
+            // 258x112, so this leaves four 23px rows plus gaps with slack.
+            auto area = getLocalBounds().reduced (2, 1);
 
-            const int gap = 4;
+            const int gap = 3;
             const int rowH = juce::jmax (18, (area.getHeight() - gap * (numRows - 1)) / numRows);
 
             for (int i = 0; i < numRows; ++i)
@@ -82,7 +84,7 @@ namespace smoove::ui
                 const int srcW = juce::jlimit (56, 84, juce::roundToInt (totalW * 0.24f));
                 const int dstW = juce::jlimit (74, 118, juce::roundToInt (totalW * 0.32f));
                 const int valW = 38;
-                const int sliderW = juce::jmax (26, totalW - (srcW + dstW + valW + 16));
+                const int sliderW = juce::jmax (26, totalW - (srcW + dstW + valW + 13));
 
                 r.sourceBox.setBounds (row.removeFromLeft (srcW).reduced (0, 1));
                 row.removeFromLeft (4);
