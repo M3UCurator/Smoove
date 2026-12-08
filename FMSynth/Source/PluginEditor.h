@@ -596,11 +596,13 @@ private:
     ModuleCard filterCard   { "FILTER" };
     ModuleCard modCard      { "MOD MATRIX" };
 
-    ModuleCard chorusCard   { "CHORUS" };
-    ModuleCard delayCard    { "DELAY" };
-    ModuleCard driveCard    { "SATURATION" };
-    ModuleCard eqCard       { "EQUALIZER" };
-    ModuleCard masterCard   { "MASTER OUTPUT" };
+    ModuleCard fxBanner     { "FX RACK & SIGNAL CHAIN",
+                              "CHORUS  ->  EQUALISER  ->  DELAY  ->  SATURATION  ->  MASTER LIMITER" };
+    ModuleCard chorusCard   { "CHORUS", "Stereo Modulated Chorus" };
+    ModuleCard delayCard    { "DELAY", "Tempo-Synced Delay" };
+    ModuleCard driveCard    { "SATURATION", "Analog Drive & Saturation" };
+    ModuleCard eqCard       { "EQUALIZER", "3-Band Parametric EQ" };
+    ModuleCard masterCard   { "MASTER LIMITER", "Master Output & Limiter" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
@@ -733,13 +735,18 @@ private:
 
     EqCurve eqCurve { processor };
 
+    smoove::ui::CurvePlot chorusPlot { smoove::ui::CurvePlot::Mode::LfoWave };
+    smoove::ui::CurvePlot delayPlot  { smoove::ui::CurvePlot::Mode::DelayImpulse };
+    smoove::ui::CurvePlot satPlot    { smoove::ui::CurvePlot::Mode::SatCurve };
+    smoove::ui::CurvePlot masterPlot { smoove::ui::CurvePlot::Mode::MeterBars };
+
     PitchWheel pitchWheel;
     juce::Slider modWheel;
     juce::MidiKeyboardComponent keyboard;
 
     juce::Label pitchLabel, modLabel;
 
-    juce::Rectangle<int> headerArea, titleArea;
+    juce::Rectangle<int> headerArea, titleArea, bpmArea;
 
     bool updatingPresetBox = false;
 

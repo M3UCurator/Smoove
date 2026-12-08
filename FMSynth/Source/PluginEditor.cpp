@@ -4,8 +4,8 @@
 
 namespace
 {
-    constexpr int designW = 1240;
-    constexpr int designH = 830;
+    constexpr int designW = 1280;
+    constexpr int designH = 720;
 
     int scaleIdForPercent (int percent)
     {
@@ -52,7 +52,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addAndMakeVisible (content);
 
     for (auto* card : { &browseCard, &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
-                         &ampEnvCard, &filterCard, &modCard,
+                         &ampEnvCard, &filterCard, &modCard, &fxBanner,
                          &chorusCard, &delayCard, &driveCard, &eqCard, &masterCard })
         content.addAndMakeVisible (*card);
 
@@ -173,6 +173,10 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob   ("eqMix",          "MIX",      eqKnobs, eqCard);
 
     eqCard.addAndMakeVisible (eqCurve);
+    chorusCard.addAndMakeVisible (chorusPlot);
+    delayCard.addAndMakeVisible (delayPlot);
+    driveCard.addAndMakeVisible (satPlot);
+    masterCard.addAndMakeVisible (masterPlot);
 
     //== Performance macros ==================================================
     {
@@ -444,7 +448,7 @@ void FMSynthAudioProcessorEditor::setPage (bool synthPage)
                          &ampEnvCard, &filterCard, &modCard })
         card->setVisible (synthPage);
 
-    for (auto* card : { &chorusCard, &delayCard, &driveCard, &eqCard, &masterCard })
+    for (auto* card : { &fxBanner, &chorusCard, &delayCard, &driveCard, &eqCard, &masterCard })
         card->setVisible (! synthPage);
 
     synthTab.setToggleState (synthPage, juce::dontSendNotification);
@@ -597,9 +601,7 @@ void FMSynthAudioProcessorEditor::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
 
-    juce::ColourGradient background (smoove::ui::Palette::panelBg, 0.0f, 0.0f,
-                                      smoove::ui::Palette::bgDeep, 0.0f, bounds.getBottom(), false);
-    g.setGradientFill (background);
+    g.setColour (smoove::ui::Palette::windowBg);
     g.fillRoundedRectangle (bounds, 8.0f);
 }
 
@@ -631,9 +633,23 @@ void FMSynthAudioProcessorEditor::paintHeaderArea (juce::Graphics& g)
         g.setColour (smoove::ui::Palette::textMuted);
         g.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 10.5f, titleSize * 0.44f),
                                                     juce::Font::bold)));
-        g.drawText ("FM / SUBTRACTIVE  •  3 OSC  •  16 VOICES  •  VST3",
+        g.drawText ("FM / SUBTRACTIVE · 3 OSC · 16 V",
                     titleRect.translated (0, juce::roundToInt (titleSize * 0.85f)),
                     juce::Justification::centredLeft, false);
+
+        if (! bpmArea.isEmpty())
+        {
+            auto r = bpmArea;
+            auto topLine = r.removeFromTop (juce::roundToInt ((float) r.getHeight() * 0.52f));
+
+            g.setColour (smoove::ui::Palette::textPrimary);
+            g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+            g.drawText ("BPM 120.0", topLine, juce::Justification::centredRight, false);
+
+            g.setColour (smoove::ui::Palette::textSecondary);
+            g.setFont (juce::Font (juce::FontOptions (10.0f)));
+            g.drawText ("440 Hz", r, juce::Justification::centredRight, false);
+        }
     }
 }
 
@@ -657,10 +673,9 @@ void FMSynthAudioProcessorEditor::resized()
 
     browseCard.setBounds (wb.browserPanel);
 
-    const auto rightCards = smoove::ui::splitVertical<3> (wb.rightColumn, 6);
-    ampEnvCard.setBounds (rightCards[0]);
-    filterCard.setBounds (rightCards[1]);
-    modCard.setBounds (rightCards[2]);
+    ampEnvCard.setBounds (wb.ampEnvArea);
+    filterCard.setBounds (wb.filterArea);
+    modCard.setBounds (wb.modMatrixArea);
 
     //== Top bar =============================================================
     headerArea = wb.topBar;
@@ -696,6 +711,9 @@ void FMSynthAudioProcessorEditor::resized()
         tabs.removeFromLeft (2);
         fxTab.setBounds (tabs.withSizeKeepingCentre (36, 24));
         top.removeFromLeft (6);
+
+        bpmArea = top.removeFromRight (84);
+        top.removeFromRight (6);
 
         const int meterW = juce::jlimit (44, 70, juce::roundToInt (top.getWidth() * 0.1f));
         peakMeter.setBounds (top.removeFromRight (meterW));
@@ -808,25 +826,26 @@ void FMSynthAudioProcessorEditor::resized()
         filterGraph.setBounds (inner.reduced (2, 4));
     }
 
-    //== FX page =============================================================
-    // Column-focused layout: two columns, each stacking its FX modules, so the
-    // knobs/sliders read top-to-bottom within a column instead of a 2x2 grid.
+    //== FX page: banner + five symmetric rack columns =======================
     {
-        auto fxArea = wb.centerTop.getUnion (wb.centerBottom).getUnion (wb.rightColumn);
+        auto fxArea = wb.workspace;
+        fxBanner.setBounds (fxArea.removeFromTop (46));
+        fxArea.removeFromTop (6);
 
-        const auto columns = smoove::ui::splitHorizontal<2> (fxArea, 6);
-        const auto leftCol  = smoove::ui::splitVertical<2> (columns[0], 6);
-        const auto rightCol = smoove::ui::splitVertical<3> (columns[1], 6);
-
-        chorusCard.setBounds (leftCol[0]);
-        delayCard.setBounds  (leftCol[1]);
-        driveCard.setBounds  (rightCol[0]);
-        masterCard.setBounds (rightCol[1]);
-        eqCard.setBounds     (rightCol[2]);
+        const auto cols = smoove::ui::splitHorizontal<5> (fxArea, 6);
+        chorusCard.setBounds (cols[0]);
+        eqCard.setBounds     (cols[1]);
+        delayCard.setBounds  (cols[2]);
+        driveCard.setBounds  (cols[3]);
+        masterCard.setBounds (cols[4]);
 
         //== Chorus ==========================================================
         {
             auto inner = chorusCard.getContentBounds();
+            chorusPlot.setBounds (inner.removeFromBottom (
+                juce::jlimit (36, 110, juce::roundToInt (inner.getHeight() * 0.30f))));
+            inner.removeFromBottom (6);
+
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
             chorusChoices[0]->setBounds (strip.removeFromRight (
@@ -847,6 +866,10 @@ void FMSynthAudioProcessorEditor::resized()
         //== Delay ===========================================================
         {
             auto inner = delayCard.getContentBounds();
+            delayPlot.setBounds (inner.removeFromBottom (
+                juce::jlimit (36, 110, juce::roundToInt (inner.getHeight() * 0.30f))));
+            inner.removeFromBottom (6);
+
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
             const int toggleW = strip.getWidth() / 4;
@@ -870,6 +893,10 @@ void FMSynthAudioProcessorEditor::resized()
         //== Saturation ======================================================
         {
             auto inner = driveCard.getContentBounds();
+            satPlot.setBounds (inner.removeFromBottom (
+                juce::jlimit (36, 110, juce::roundToInt (inner.getHeight() * 0.30f))));
+            inner.removeFromBottom (6);
+
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
             satChoices[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (2, 0));
@@ -885,6 +912,10 @@ void FMSynthAudioProcessorEditor::resized()
         //== Master output ===================================================
         {
             auto inner = masterCard.getContentBounds();
+            masterPlot.setBounds (inner.removeFromBottom (
+                juce::jlimit (40, 120, juce::roundToInt (inner.getHeight() * 0.34f))));
+            inner.removeFromBottom (6);
+
             auto strip = inner.removeFromTop (juce::jlimit (22, 26, inner.getHeight() / 6));
 
             // CLIP is the only control on this strip, so it fills the row.
@@ -928,17 +959,26 @@ void FMSynthAudioProcessorEditor::resized()
         }
     }
 
+    //== Keyboard + pitch/mod wheels =========================================
+    {
+        auto kb = wb.keyboardBar;
+        auto wheelArea = kb.removeFromLeft (94).reduced (8, 4);
+
+        pitchLabel.setBounds (wheelArea.getX(), wheelArea.getY(), 36, 10);
+        modLabel.setBounds (wheelArea.getX() + 44, wheelArea.getY(), 36, 10);
+
+        pitchWheel.setBounds (wheelArea.getX(), wheelArea.getY() + 11, 36,
+                              wheelArea.getHeight() - 11);
+        modWheel.setBounds (wheelArea.getX() + 44, wheelArea.getY() + 11, 36,
+                            wheelArea.getHeight() - 11);
+
+        keyboard.setBounds (kb.reduced (2, 2));
+        keyboard.setKeyWidth (juce::jmax (10.0f, (float) keyboard.getWidth() / 42.0f));
+    }
+
     //== Macro strip =========================================================
     {
-        auto strip = wb.macroStrip;
-
-        pitchLabel.setBounds (strip.getX(), strip.getY(), 36, 10);
-        modLabel.setBounds (strip.getX() + 40, strip.getY(), 36, 10);
-
-        pitchWheel.setBounds (strip.getX(), strip.getY() + 10, 36, strip.getHeight() - 10);
-        modWheel.setBounds (strip.getX() + 40, strip.getY() + 10, 36, strip.getHeight() - 10);
-
-        auto macros = strip.withTrimmedLeft (86).reduced (4, 2);
+        auto macros = wb.macroStrip.withTrimmedLeft (12).reduced (4, 2);
         const int slots = 5;
         const int slotW = juce::jmax (24, macros.getWidth() / slots);
 
@@ -947,10 +987,6 @@ void FMSynthAudioProcessorEditor::resized()
         for (int i = 0; i < 4; ++i)
             macroKnobs[i]->setBounds (macros.removeFromLeft (slotW).reduced (2, 0));
     }
-
-    //== Keyboard ============================================================
-    keyboard.setBounds (wb.keyboardBar);
-    keyboard.setKeyWidth (juce::jmax (10.0f, (float) keyboard.getWidth() / 42.0f));
 
     rememberEditorSize();
 }

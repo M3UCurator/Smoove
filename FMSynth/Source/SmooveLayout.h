@@ -1,7 +1,10 @@
 #pragma once
 
+#include "SmooveLookAndFeel.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <utility>
 
@@ -59,160 +62,306 @@ std::array<juce::Rectangle<int>, N> splitVertical (juce::Rectangle<int> col, int
 }
 
 /**
- * Memory-lean workstation layout for Smoove:
- * Omits large full-width waveform stages and multi-lane sample stackers,
- * giving OSC 1-3 + FM Matrix upper center space and LFO + Mod Envelope +
- * routing/utility lower center space alongside the left browser, right
- * stacked modules, macro strip, and keyboard bar.
+ * Fixed editor geometry, matching the two mockup pages:
  *
- * One pass owns every card zone, including the center sub-zones, so the
- * editor never has to recompute proportions on its own.
+ *   ┌───────────────────────── top bar ─────────────────────────┐
+ *   │ presets │  col 1 (34%)  │ col 2 (24%) │  col 3 (rest)    │
+ *   │ sidebar │  OSC / LFO    │ FM / ENV    │ AMP / FLT / MAT  │
+ *   ├───────────────── macro strip (52) ───────────────────────┤
+ *   └──────────────── keyboard (80) ───────────────────────────┘
  */
 struct WorkstationBounds
 {
     juce::Rectangle<int> topBar;
     juce::Rectangle<int> browserPanel;
-    juce::Rectangle<int> centerTop;    // OSC 1-3 + FM Matrix
-    juce::Rectangle<int> centerBottom; // LFO + Mod Envelope + compact routing/utility
-    juce::Rectangle<int> rightColumn;  // Stacked Amp / Filter / FX / Matrix cards
-    juce::Rectangle<int> macroStrip;   // Quick-mod / macro row above keyboard
-    juce::Rectangle<int> keyboardBar;  // Bottom MIDI/piano strip
+    juce::Rectangle<int> workspace;
+    juce::Rectangle<int> macroStrip;
+    juce::Rectangle<int> keyboardBar;
 
-    // Center sub-zones, carved here so a single pass decides every card.
+    // Three symmetric workspace columns.
+    juce::Rectangle<int> column1;
+    juce::Rectangle<int> column2;
+    juce::Rectangle<int> column3;
+
+    // SYNTH page cards.
     juce::Rectangle<int> oscStackArea;
     juce::Rectangle<int> fmMatrixArea;
+    juce::Rectangle<int> ampEnvArea;
     juce::Rectangle<int> lfoArea;
     juce::Rectangle<int> modEnvArea;
     juce::Rectangle<int> utilityArea;
+    juce::Rectangle<int> filterArea;
+    juce::Rectangle<int> modMatrixArea;
 
-    static WorkstationBounds compute(juce::Rectangle<int> area, int pad = 6, int gap = 6)
+    // FX page spans the whole workspace.
+    juce::Rectangle<int> rightColumn;   // kept for compatibility (= column3)
+    juce::Rectangle<int> centerTop;     // kept for compatibility (= column1)
+    juce::Rectangle<int> centerBottom;  // kept for compatibility (= column2)
+
+    static WorkstationBounds compute (juce::Rectangle<int> area, int pad = 6, int gap = 6)
     {
         WorkstationBounds out;
-        auto bounds = area.reduced(pad);
+        auto bounds = area.reduced (pad);
 
-        out.topBar = bounds.removeFromTop(42);
-        bounds.removeFromTop(gap);
+        out.topBar = bounds.removeFromTop (50);
+        bounds.removeFromTop (gap);
 
-        out.keyboardBar = bounds.removeFromBottom(64);
-        bounds.removeFromBottom(gap);
+        out.keyboardBar = bounds.removeFromBottom (80);
+        bounds.removeFromBottom (gap);
 
-        // Tall enough for the macro knobs to keep their text-box read-outs
-        // without squeezing the rotary down to a sliver.
-        out.macroStrip = bounds.removeFromBottom(52);
-        bounds.removeFromBottom(gap);
+        // Height for the macro knobs plus their read-outs.
+        out.macroStrip = bounds.removeFromBottom (52);
+        bounds.removeFromBottom (gap);
 
         const int totalW = bounds.getWidth();
-        int browserW = juce::jlimit(190, 280, juce::roundToInt(totalW * 0.19f));
-        int rightW   = juce::jlimit(270, 390, juce::roundToInt(totalW * 0.27f));
 
-        // Keep a usable center column; shrink the side panels on tiny hosts.
-        constexpr int minCenterW = 260;
+        int browserW = juce::jlimit (170, 250, juce::roundToInt (totalW * 0.17f));
+        browserW = juce::jmin (browserW, juce::jmax (120, totalW - 300 - gap));
 
-        if (browserW + rightW + minCenterW + 2 * gap > totalW)
+        out.browserPanel = bounds.removeFromLeft (browserW);
+        bounds.removeFromLeft (gap);
+
+        out.workspace = bounds;
+
+        // Symmetric module columns: oscillators, FM/mod-env, amp/filter/matrix.
+        const int col1W = juce::roundToInt (bounds.getWidth() * 0.34f);
+        const int col2W = juce::roundToInt (bounds.getWidth() * 0.24f);
+        const int col3W = juce::jmax (40, bounds.getWidth() - col1W - col2W - gap * 2);
+
+        out.column1 = bounds.removeFromLeft (col1W);
+        bounds.removeFromLeft (gap);
+        out.column2 = bounds.removeFromLeft (col2W);
+        bounds.removeFromLeft (gap);
+        out.column3 = bounds.withWidth (col3W);
+
+        out.centerTop    = out.column1;
+        out.centerBottom = out.column2;
+        out.rightColumn  = out.column3;
+
+        // Column 1: OSC (56%) + LFO.
         {
-            int over = browserW + rightW + minCenterW + 2 * gap - totalW;
-
-            if (rightW - over >= 180)
-            {
-                rightW -= over;
-            }
-            else
-            {
-                over -= (rightW - 180);
-                rightW = 180;
-                browserW = juce::jmax(120, browserW - over);
-            }
+            auto c = out.column1;
+            const int oscH = juce::roundToInt (c.getHeight() * 0.56f);
+            out.oscStackArea = c.removeFromTop (oscH);
+            c.removeFromTop (gap);
+            out.lfoArea = c;
         }
 
-        out.browserPanel = bounds.removeFromLeft(browserW);
-        bounds.removeFromLeft(gap);
-
-        out.rightColumn = bounds.removeFromRight(rightW);
-        bounds.removeFromRight(gap);
-
-        const int topH = juce::jlimit(150, 270, juce::roundToInt(bounds.getHeight() * 0.56f));
-        out.centerTop = bounds.removeFromTop(topH);
-        bounds.removeFromTop(gap);
-        out.centerBottom = bounds;
-
-        // Upper center: ~66% OSC 1-3, ~34% FM Matrix, never squeezing the
-        // oscillator stack past a usable width.
+        // Column 2: FM (42%) + MOD ENV (30%) + ROUTING.
         {
-            auto top = out.centerTop;
-            int fmW = juce::jlimit(120, 260, juce::roundToInt(top.getWidth() * 0.34f));
-            fmW = juce::jmin(fmW, juce::jmax(48, top.getWidth() - 120));
+            auto c = out.column2;
+            const int fmH = juce::roundToInt (c.getHeight() * 0.42f);
+            const int envH = juce::roundToInt (c.getHeight() * 0.30f);
 
-            out.fmMatrixArea = top.removeFromRight(fmW);
-            top.removeFromRight(gap);
-            out.oscStackArea = top;
+            out.fmMatrixArea = c.removeFromTop (fmH);
+            c.removeFromTop (gap);
+            out.modEnvArea = c.removeFromTop (envH);
+            c.removeFromTop (gap);
+            out.utilityArea = c;
         }
 
-        // Lower center: LFO + Mod Envelope + compact routing/utility.
+        // Column 3: AMP ENV (28%) + FILTER (34%) + MOD MATRIX.
         {
-            auto bottom = splitHorizontal<3>(out.centerBottom, gap);
-            out.lfoArea     = bottom[0];
-            out.modEnvArea  = bottom[1];
-            out.utilityArea = bottom[2];
+            auto c = out.column3;
+            const int ampH = juce::roundToInt (c.getHeight() * 0.28f);
+            const int fltH = juce::roundToInt (c.getHeight() * 0.34f);
+
+            out.ampEnvArea = c.removeFromTop (ampH);
+            c.removeFromTop (gap);
+            out.filterArea = c.removeFromTop (fltH);
+            c.removeFromTop (gap);
+            out.modMatrixArea = c;
         }
 
         return out;
     }
 };
 
-/**
- * Lightweight container card for grouping existing Smoove modules
- * without touching APVTS parameters or existing DSP code.
- */
+/** Zero-allocation decorative plot used by the FX rack cards. */
+class CurvePlot : public juce::Component
+{
+public:
+    enum class Mode { Scope, Adsr, FilterResp, LfoWave, RoutingGraph, EqCurve, DelayImpulse, SatCurve, MeterBars };
+
+    explicit CurvePlot (Mode plotMode) : mode (plotMode) {}
+
+    void paint (juce::Graphics& g) override
+    {
+        auto area = getLocalBounds().toFloat();
+        g.setColour (Palette::panelBg);
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (Palette::borderSubtle);
+        g.drawRoundedRectangle (area.reduced (0.5f), 4.0f, 1.0f);
+
+        auto plot = area.reduced (8.0f, 6.0f);
+        if (plot.getWidth() < 12.0f || plot.getHeight() < 12.0f)
+            return;
+
+        g.setColour (Palette::borderSubtle.withAlpha (0.45f));
+        g.drawHorizontalLine (juce::roundToInt (plot.getCentreY()), plot.getX(), plot.getRight());
+
+        juce::Path curve;
+        const int steps = 64;
+
+        switch (mode)
+        {
+            case Mode::Scope:
+            case Mode::LfoWave:
+            case Mode::FilterResp:
+            case Mode::EqCurve:
+            {
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const float t = (float) i / (float) steps;
+                    const float x = plot.getX() + t * plot.getWidth();
+                    float v = std::sin (t * juce::MathConstants<float>::twoPi);
+
+                    if (mode == Mode::FilterResp || mode == Mode::EqCurve)
+                        v = std::exp (-std::pow ((t - 0.55f) / 0.14f, 2.0f)) * 0.9f - 0.15f;
+
+                    const float y = plot.getCentreY() - v * (plot.getHeight() * 0.36f);
+                    if (i == 0) curve.startNewSubPath (x, y);
+                    else curve.lineTo (x, y);
+                }
+                g.setColour (Palette::accentTeal);
+                g.strokePath (curve, juce::PathStrokeType (1.6f));
+                break;
+            }
+            case Mode::Adsr:
+            case Mode::RoutingGraph:
+            {
+                const float x0 = plot.getX();
+                const float yBot = plot.getBottom();
+                const float yTop = plot.getY() + plot.getHeight() * 0.14f;
+                const float ySus = plot.getY() + plot.getHeight() * 0.55f;
+                const float w = plot.getWidth();
+
+                curve.startNewSubPath (x0, yBot);
+                curve.lineTo (x0 + w * 0.12f, yTop);
+                curve.lineTo (x0 + w * 0.36f, ySus);
+                curve.lineTo (x0 + w * 0.72f, ySus);
+                curve.lineTo (plot.getRight(), yBot);
+                g.setColour (Palette::accentTeal);
+                g.strokePath (curve, juce::PathStrokeType (1.6f));
+                break;
+            }
+            case Mode::SatCurve:
+            {
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const float t = (float) i / (float) steps;
+                    const float x = plot.getX() + t * plot.getWidth();
+                    const float s = std::tanh ((t * 2.0f - 1.0f) * 2.2f);
+                    const float y = plot.getCentreY() - s * (plot.getHeight() * 0.38f);
+                    if (i == 0) curve.startNewSubPath (x, y);
+                    else curve.lineTo (x, y);
+                }
+                g.setColour (Palette::accentTeal);
+                g.strokePath (curve, juce::PathStrokeType (1.6f));
+                break;
+            }
+            case Mode::DelayImpulse:
+            {
+                const int taps = 16;
+                for (int i = 0; i < taps; ++i)
+                {
+                    const float t = (float) i / (float) (taps - 1);
+                    const float x = plot.getX() + t * plot.getWidth();
+                    const float amp = std::exp (-t * 3.0f) * (plot.getHeight() * 0.42f);
+                    g.setColour (Palette::accentTeal.withAlpha (0.9f));
+                    g.drawVerticalLine (juce::roundToInt (x), plot.getCentreY() - amp, plot.getCentreY() + amp);
+                }
+                break;
+            }
+            case Mode::MeterBars:
+            {
+                const float barH = 10.0f;
+                const float lY = plot.getCentreY() - barH - 4.0f;
+                const float rY = plot.getCentreY() + 4.0f;
+                g.setColour (Palette::controlBg);
+                g.fillRoundedRectangle (plot.getX(), lY, plot.getWidth(), barH, 2.0f);
+                g.fillRoundedRectangle (plot.getX(), rY, plot.getWidth(), barH, 2.0f);
+
+                g.setColour (Palette::accentTeal);
+                g.fillRoundedRectangle (plot.getX(), lY, plot.getWidth() * 0.68f, barH, 2.0f);
+                g.fillRoundedRectangle (plot.getX(), rY, plot.getWidth() * 0.64f, barH, 2.0f);
+                break;
+            }
+        }
+    }
+
+private:
+    Mode mode;
+};
+
+/** Card frame with the mockup's teal-dot header and optional subtitle. */
 class ModuleCard : public juce::Component
 {
 public:
-    explicit ModuleCard(juce::String titleText = {})
-        : title(std::move(titleText))
+    explicit ModuleCard (juce::String cardTitle = {}, juce::String cardSubtitle = {})
+        : title (std::move (cardTitle)), subtitle (std::move (cardSubtitle))
     {
-        setInterceptsMouseClicks(false, true);
+        setInterceptsMouseClicks (false, true);
     }
 
-    void setTitle(juce::String newTitle)
+    void setTitle (juce::String newTitle)
     {
-        title = std::move(newTitle);
+        title = std::move (newTitle);
         repaint();
     }
 
     juce::Rectangle<int> getContentBounds() const
     {
-        auto r = getLocalBounds().reduced(6);
-        if (title.isNotEmpty())
-            r.removeFromTop(20);
+        auto r = getLocalBounds().reduced (8, 6);
+        r.removeFromTop (subtitle.isEmpty() ? 22 : 30);
         return r;
     }
 
-    void paint(juce::Graphics& g) override
+    void paint (juce::Graphics& g) override
     {
-        auto bounds = getLocalBounds().toFloat();
+        auto b = getLocalBounds().toFloat();
 
-        g.setColour(juce::Colour(0xff141b20));
-        g.fillRoundedRectangle(bounds, 4.0f);
+        g.setColour (Palette::cardBg);
+        g.fillRoundedRectangle (b, 5.0f);
 
-        g.setColour(juce::Colour(0xff27353f));
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 1.0f);
+        g.setColour (Palette::borderSubtle);
+        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.0f);
 
-        if (title.isNotEmpty())
+        auto header = b.removeFromTop (subtitle.isEmpty() ? 24.0f : 32.0f);
+
+        g.setColour (Palette::headerBg);
+        g.fillRoundedRectangle (header.getX(), header.getY(), header.getWidth(), header.getHeight(), 5.0f);
+        g.fillRect (header.getX(), header.getBottom() - 5.0f, header.getWidth(), 5.0f);
+
+        g.setColour (Palette::borderSubtle);
+        g.drawLine (header.getX(), header.getBottom(), header.getRight(), header.getBottom(), 1.0f);
+
+        g.setColour (Palette::accentTeal);
+        g.fillEllipse (header.getX() + 10.0f, header.getCentreY() - 2.5f, 5.0f, 5.0f);
+
+        g.setColour (Palette::textPrimary);
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+        g.drawText (title,
+                    juce::Rectangle<int> (juce::roundToInt (header.getX() + 21.0f),
+                                          juce::roundToInt (header.getY() + 4.0f),
+                                          juce::roundToInt (header.getWidth() - 32.0f), 14),
+                    juce::Justification::centredLeft, false);
+
+        if (subtitle.isNotEmpty())
         {
-            auto header = getLocalBounds().removeFromTop(20).toFloat();
-            g.setColour(juce::Colour(0xff1a232a));
-            g.fillRoundedRectangle(header, 4.0f);
-
-            g.setColour(juce::Colour(0xff25d6c8));
-            g.fillRoundedRectangle(header.getX() + 6.0f, header.getCentreY() - 3.0f, 3.0f, 6.0f, 1.0f);
-
-            g.setColour(juce::Colour(0xffdce7ee));
-            g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-            g.drawText(title, header.reduced(14.0f, 0.0f), juce::Justification::centredLeft);
+            g.setColour (Palette::textMuted);
+            g.setFont (juce::Font (juce::FontOptions (9.0f)));
+            g.drawText (subtitle,
+                        juce::Rectangle<int> (juce::roundToInt (header.getX() + 21.0f),
+                                              juce::roundToInt (header.getY() + 17.0f),
+                                              juce::roundToInt (header.getWidth() - 32.0f), 12),
+                        juce::Justification::centredLeft, false);
         }
     }
 
 private:
     juce::String title;
+    juce::String subtitle;
 };
 
 } // namespace smoove::ui
