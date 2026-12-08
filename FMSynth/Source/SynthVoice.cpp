@@ -106,7 +106,10 @@ void SynthVoice::randomiseOscPhases()
 
 void SynthVoice::updateEnvelopeParameters()
 {
-    if (params.ampAttack == nullptr)
+    if (params.ampAttack == nullptr || params.ampDecay == nullptr
+        || params.ampSustain == nullptr || params.ampRelease == nullptr
+        || params.modAttack == nullptr || params.modDecay == nullptr
+        || params.modSustain == nullptr || params.modRelease == nullptr)
         return;
 
     ampEnv.setParameters ({ params.ampAttack->load(),  params.ampDecay->load(),
@@ -143,7 +146,7 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     noteVelocity  = velocity;
     pitchWheelValue = currentPitchWheelPosition;
 
-    const float velSens = params.velSens->load() * 0.01f;
+    const float velSens = ((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f;
     velocityGain = juce::jlimit (0.0f, 2.0f, (1.0f - velSens) + velSens * velocity);
 
     targetFreq  = juce::MidiMessage::getMidiNoteInHertz (midiNoteNumber);
@@ -165,7 +168,7 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     resetFilters();
     randomiseOscPhases();
 
-    if (params.lfoRetrig->load() > 0.5f)
+    if (params.lfoRetrig != nullptr && params.lfoRetrig->load() > 0.5f)
         lfo.reset();
 }
 
@@ -195,7 +198,7 @@ void SynthVoice::legatoTo (int newNote, float velocity, bool retrigger, bool gli
     if (velocity > 0.0f)
     {
         noteVelocity = velocity;
-        const float velSens = params.velSens->load() * 0.01f;
+        const float velSens = ((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f;
         velocityGain = juce::jlimit (0.0f, 2.0f, (1.0f - velSens) + velSens * velocity);
     }
 
@@ -232,38 +235,51 @@ void SynthVoice::controllerMoved (int controllerNumber, int newValue)
 //==============================================================================
 void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples)
 {
-    if (! isVoiceActive() || currentNote < 0 || params.oscWave[0] == nullptr || numSamples <= 0)
+    if (! isVoiceActive() || currentNote < 0 || params.oscWave[0] == nullptr
+        || params.oscWave[1] == nullptr || params.oscWave[2] == nullptr
+        || params.a4Tuning == nullptr || numSamples <= 0)
         return;
 
-    const bool stereo = outputBuffer.getNumChannels() > 1;
+    const int numChannels = outputBuffer.getNumChannels();
+
+    if (numChannels < 1 || startSample < 0
+        || startSample + numSamples > outputBuffer.getNumSamples())
+        return;
+
+    const bool stereo = numChannels > 1;
     float* left  = outputBuffer.getWritePointer (0, startSample);
     float* right = stereo ? outputBuffer.getWritePointer (1, startSample) : nullptr;
 
     //== per-block parameter snapshot ==========================================
     const int   wave[3]   = { (int) params.oscWave[0]->load(), (int) params.oscWave[1]->load(), (int) params.oscWave[2]->load() };
-    const float level[3]  = { params.oscLevel[0]->load(), params.oscLevel[1]->load(), params.oscLevel[2]->load() };
-    float       ratio[3]  = { params.oscRatio[0]->load(), params.oscRatio[1]->load(), params.oscRatio[2]->load() };
+    const float level[3]  = { (params.oscLevel[0] != nullptr) ? params.oscLevel[0]->load() : 1.0f,
+                              (params.oscLevel[1] != nullptr) ? params.oscLevel[1]->load() : 0.0f,
+                              (params.oscLevel[2] != nullptr) ? params.oscLevel[2]->load() : 0.0f };
+    float       ratio[3]  = { (params.oscRatio[0] != nullptr) ? params.oscRatio[0]->load() : 1.0f,
+                              (params.oscRatio[1] != nullptr) ? params.oscRatio[1]->load() : 2.0f,
+                              (params.oscRatio[2] != nullptr) ? params.oscRatio[2]->load() : 3.0f };
 
     for (int i = 0; i < 3; ++i)
     {
         ratio[i] = juce::jmax (0.001f, ratio[i]);
-        oscFineRatio[i] = std::exp2 (params.oscFine[i]->load() / 1200.0f);
+        const float fineCents = (params.oscFine[i] != nullptr) ? params.oscFine[i]->load() : 0.0f;
+        oscFineRatio[i] = std::exp2 (fineCents / 1200.0f);
     }
 
     // Global A4 reference: every oscillator tracks the tuning ratio.
-    const double tuningRatio = (double) params.a4Tuning->load() / 440.0;
+    const double tuningRatio = (double) params.a4Tuning->load() / 440.0; // guarded above
 
-    const float fm21Base = params.fm21->load();
-    const float fm32Base = params.fm32->load();
-    const float fm31Base = params.fm31->load();
-    const float fmEnvAmt = params.fmEnvDepth->load();
+    const float fm21Base = (params.fm21 != nullptr) ? params.fm21->load() : 0.0f;
+    const float fm32Base = (params.fm32 != nullptr) ? params.fm32->load() : 0.0f;
+    const float fm31Base = (params.fm31 != nullptr) ? params.fm31->load() : 0.0f;
+    const float fmEnvAmt = (params.fmEnvDepth != nullptr) ? params.fmEnvDepth->load() : 0.0f;
 
-    const int   unisonCount = juce::jlimit (1, maxUnison, (int) params.unisonVoices->load());
-    const float spread      = params.unisonSpread->load();
+    const int   unisonCount = juce::jlimit (1, maxUnison, (params.unisonVoices != nullptr) ? (int) params.unisonVoices->load() : 1);
+    const float spread      = (params.unisonSpread != nullptr) ? params.unisonSpread->load() : 0.5f;
 
     // Detune is part of the control-rate modulation update below, so MOD ENV /
     // LFO / velocity reach it instead of a block-start snapshot.
-    const float baseDetuneCents = params.unisonDetune->load();
+    const float baseDetuneCents = (params.unisonDetune != nullptr) ? params.unisonDetune->load() : 12.0f;
     float tPerVoice[maxUnison] {};
 
     for (int u = 0; u < maxUnison; ++u)
@@ -281,17 +297,18 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const float unisonGain = 1.0f / std::sqrt ((float) unisonCount);
 
     //== filter ===============================================================
-    const int   filterTypeIndex = juce::jlimit (0, 3, (int) params.filterType->load());
+    const int   filterTypeIndex = juce::jlimit (0, 3, (params.filterType != nullptr) ? (int) params.filterType->load() : 0);
     const bool  lp24       = filterTypeIndex == 1;
-    const float cutoffBase = params.filterCutoff->load();
-    const float resonance  = juce::jlimit (0.0f, 0.98f, params.filterRes->load());
+    const float cutoffBase = (params.filterCutoff != nullptr) ? params.filterCutoff->load() : 8000.0f;
+    const float resonance  = juce::jlimit (0.0f, 0.98f, (params.filterRes != nullptr) ? params.filterRes->load() : 0.15f);
 
     // Soft playing also opens the filter less, which makes velocity expressive.
-    const float velEnvScale = 1.0f + (noteVelocity - 1.0f) * (params.velSens->load() * 0.01f);
-    const float filterEnvAmt   = params.filterEnvAmt->load() * velEnvScale;
-    const float lfoFilterAmt   = params.lfoFilterAmt->load();
-    const int   modDestIndex   = juce::jlimit (0, 3, (int) params.modDest->load());
-    const float modDestAmt     = params.modDestAmt->load();
+    const float velEnvScale = 1.0f + (noteVelocity - 1.0f)
+        * (((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f);
+    const float filterEnvAmt   = ((params.filterEnvAmt != nullptr) ? params.filterEnvAmt->load() : 0.0f) * velEnvScale;
+    const float lfoFilterAmt   = (params.lfoFilterAmt != nullptr) ? params.lfoFilterAmt->load() : 0.0f;
+    const int   modDestIndex   = juce::jlimit (0, 3, (params.modDest != nullptr) ? (int) params.modDest->load() : 0);
+    const float modDestAmt     = (params.modDestAmt != nullptr) ? params.modDestAmt->load() : 0.0f;
     const float filterMaxHz    = (float) juce::jmin (sampleRate * 0.45, 20000.0);
 
     {
@@ -307,19 +324,20 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     }
 
     //== LFO (free-running or host-synced, with BPM fallback) ==================
-    lfo.setWaveform ((int) params.lfoWave->load());
-    lfo.setSync (params.lfoSync->load() > 0.5f);
-    lfo.setRetrigger (params.lfoRetrig->load() > 0.5f);
-    lfo.setFreeRateHz (params.lfoRate->load());
+    lfo.setWaveform ((params.lfoWave != nullptr) ? (int) params.lfoWave->load() : 0);
+    lfo.setSync ((params.lfoSync != nullptr) ? (params.lfoSync->load() > 0.5f) : false);
+    lfo.setRetrigger ((params.lfoRetrig != nullptr) ? (params.lfoRetrig->load() > 0.5f) : true);
+    lfo.setFreeRateHz ((params.lfoRate != nullptr) ? params.lfoRate->load() : 5.0f);
     lfo.setTempoBpm (tempoBpm);
 
     {
-        const int divIndex = juce::jlimit (0, numLfoDivs - 1, (int) params.lfoDiv->load());
+        const int divIndex = juce::jlimit (0, numLfoDivs - 1,
+            (params.lfoDiv != nullptr) ? (int) params.lfoDiv->load() : 2);
         lfo.setDivisionBeats (lfoDivBeats[divIndex]);
     }
 
-    const float lfoPitchAmt = params.lfoPitchAmt->load();
-    const float lfoFmAmt    = params.lfoFmAmt->load();
+    const float lfoPitchAmt = (params.lfoPitchAmt != nullptr) ? params.lfoPitchAmt->load() : 0.0f;
+    const float lfoFmAmt    = (params.lfoFmAmt != nullptr) ? params.lfoFmAmt->load() : 0.0f;
 
     //== performance ==========================================================
     const float bendSemitones = ((float) pitchWheelValue - 8192.0f) / 8192.0f * 2.0f;
