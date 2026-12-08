@@ -178,7 +178,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     {
         auto addMacro = [this] (const juce::String& id, const juce::String& text)
         {
-            auto* knob = new ParamKnob (processor.apvts, id, text, true);
+            // Compact macro slot, but with its real text-box read-out.
+            auto* knob = new ParamKnob (processor.apvts, id, text, true, false, true);
             macroKnobs.add (knob);
             content.addAndMakeVisible (knob);
         };

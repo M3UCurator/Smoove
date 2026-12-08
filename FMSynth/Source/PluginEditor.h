@@ -32,8 +32,10 @@ private:
     struct ParamKnob : public juce::Component
     {
         ParamKnob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
-                   const juce::String& displayName, bool compact = false, bool tealCaption = false)
-            : attachment (state, paramId, slider), isCompact (compact), isTealCaption (tealCaption)
+                   const juce::String& displayName, bool compact = false, bool tealCaption = false,
+                   bool compactReadout = false)
+            : attachment (state, paramId, slider), isCompact (compact), isTealCaption (tealCaption),
+              isCompactReadout (compactReadout)
         {
             // One shared formatter keeps every read-out short and consistent.
             const auto kind = smoove::ui::ValueFormat::kindForParameter (paramId);
@@ -57,8 +59,8 @@ private:
             slider.setColour (juce::Slider::textBoxTextColourId, smoove::ui::Palette::accentTeal);
             slider.setColour (juce::Slider::textBoxBackgroundColourId, smoove::ui::Palette::bgDeep);
             slider.setColour (juce::Slider::textBoxOutlineColourId, smoove::ui::Palette::borderSubtle);
-            slider.setTextBoxStyle (compact ? juce::Slider::NoTextBox
-                                            : juce::Slider::TextBoxBelow,
+            slider.setTextBoxStyle ((compact && ! compactReadout) ? juce::Slider::NoTextBox
+                                                                   : juce::Slider::TextBoxBelow,
                                     false, 64, 13);
             applyReadoutStyle();
             addAndMakeVisible (slider);
@@ -87,10 +89,10 @@ private:
 
             name.setBounds (r.removeFromTop (labelH));
 
-            if (! isCompact)
+            if (! isCompact || isCompactReadout)
                 slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false,
                                         juce::jlimit (30, 64, r.getWidth()),
-                                        juce::jlimit (11, 14, labelH + 3));
+                                        isCompactReadout ? 11 : juce::jlimit (11, 14, labelH + 3));
 
             // setTextBoxStyle can recreate the label with the current
             // LookAndFeel's colours, so re-apply teal to whatever label exists.
@@ -107,6 +109,8 @@ private:
                 if (auto* label = dynamic_cast<juce::Label*> (slider.getChildComponent (i)))
                 {
                     label->setColour (juce::Label::textColourId, smoove::ui::Palette::accentTeal);
+                    label->setColour (juce::Label::backgroundColourId, smoove::ui::Palette::bgDeep);
+                    label->setColour (juce::Label::outlineColourId, smoove::ui::Palette::borderSubtle);
                     label->setColour (juce::TextEditor::textColourId, smoove::ui::Palette::accentTeal);
                     label->setColour (juce::TextEditor::backgroundColourId, smoove::ui::Palette::bgDeep);
                     label->setColour (juce::TextEditor::outlineColourId, smoove::ui::Palette::borderSubtle);
@@ -120,6 +124,7 @@ private:
         juce::AudioProcessorValueTreeState::SliderAttachment attachment;
         bool isCompact = false;
         bool isTealCaption = false;
+        bool isCompactReadout = false;
     };
 
     struct ParamChoice : public juce::Component
