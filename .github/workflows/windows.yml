@@ -168,45 +168,37 @@ jobs:
           path: build/FMSynth_artefacts/Release/VST3/Smoove.vst3
           if-no-files-found: error
 
-      # Keep the built bundle in the repository on a dist branch: binaries are
-      # copied there rather than to main, so this commit cannot retrigger the
-      # build workflow.
-      - name: Commit Smoove.vst3 in the repository
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # Binaries live in GitHub Releases, not on main. If someone re-adds a
+      # bundle, fail as soon as it differs from this build (and fail either way,
+      # so a stale binary can never be committed again).
+      - name: Guard against a committed Smoove.vst3
         shell: pwsh
         run: |
-          $src = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
-          $worktree = Join-Path ([System.IO.Path]::GetTempPath()) 'dist-wt'
-          if (Test-Path $worktree) { Remove-Item $worktree -Recurse -Force }
-
-          git fetch origin dist 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            git worktree add -B dist $worktree origin/dist
-          } else {
-            git worktree add --orphan -b dist $worktree
+          $tracked = @(git ls-files 'Smoove.vst3')
+          if ($tracked.Count -eq 0) {
+            Write-Host 'No Smoove.vst3 is committed. Binaries are published to Releases.'
+            exit 0
           }
 
-          try {
-            $dst = Join-Path $worktree 'Smoove.vst3'
-            Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
-            Copy-Item -Recurse -Force $src $dst
+          $built = Join-Path $env:GITHUB_WORKSPACE 'build\FMSynth_artefacts\Release\VST3\Smoove.vst3'
+          $stale = $false
 
-            Push-Location $worktree
-            git config user.name  'github-actions[bot]'
-            git config user.email 'github-actions[bot]@users.noreply.github.com'
-            git add Smoove.vst3
+          foreach ($file in $tracked) {
+            $rel = $file -replace '^Smoove\.vst3[\\/]', ''
+            $source = Join-Path $built $rel
 
-            git diff --cached --quiet
-            if ($LASTEXITCODE -ne 0) {
-              git commit -m "Add built Smoove.vst3"
-              git push --force origin dist
-            } else {
-              Write-Host 'Smoove.vst3 is unchanged.'
+            if (-not (Test-Path -LiteralPath $source)) { $stale = $true; break }
+            if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+              $stale = $true
+              break
             }
-            Pop-Location
-          } finally {
-            git worktree remove $worktree --force 2>$null
           }
+
+          if ($stale) {
+            throw 'Committed Smoove.vst3 is stale. Remove it from the repository; built bundles are published in GitHub Releases.'
+          }
+
+          throw 'Smoove.vst3 must not be committed. Built bundles are published in GitHub Releases.'
 
       - name: Package Smoove.vst3 for release
         shell: pwsh
@@ -216,32 +208,6 @@ jobs:
 
           Compress-Archive -LiteralPath $vst3 -DestinationPath $zip -Force
           "Packaged $zip"
-
-      - name: Publish Smoove.vst3
-        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # The version lives in FMSynth/CMakeLists.txt, so the asset tag follows it.
-          $versionLine = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'FMSynth/CMakeLists.txt') `
-                                       -Pattern 'project\(FMSynth VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)'
-
-          if ($null -eq $versionLine) {
-            throw 'Could not read the project version from FMSynth/CMakeLists.txt'
-          }
-
-          $version = $versionLine.Matches[0].Groups[1].Value
-          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { "v$version" }
-          $asset = Join-Path $env:GITHUB_WORKSPACE 'Smoove-windows-x64-vst3.zip'
-
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $asset --clobber
-          } else {
-            gh release create $tag $asset --title "Smoove $tag (Windows x64 VST3)" --notes 'Smoove Windows x64 VST3 bundle built by the Windows workflow.'
-          }
-          "Published $asset as $tag"
 
       # The two gates below run after the bundle has been recorded, so a gate
       # failure never leaves main's bundle behind. The failure annotation names
@@ -363,3 +329,51 @@ jobs:
           }
 
           throw "pluginval failed with exit code $LASTEXITCODE"
+
+      # Binaries live in GitHub Releases. Pushes to main refresh a rolling
+      # "latest" pre-release; tags and the release branch publish a version.
+      # This step runs after the runtime and pluginval gates, so a failed build
+      # never reaches a release.
+      - name: Publish Smoove.vst3 to GitHub Releases
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The version lives in FMSynth/CMakeLists.txt, so versioned assets follow it.
+          $versionLine = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'FMSynth/CMakeLists.txt') `
+                                       -Pattern 'project\(FMSynth VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)'
+
+          if ($null -eq $versionLine) {
+            throw 'Could not read the project version from FMSynth/CMakeLists.txt'
+          }
+
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $asset = Join-Path $env:GITHUB_WORKSPACE 'Smoove-windows-x64-vst3.zip'
+
+          $isRolling = $false
+
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+            $title = "Smoove $tag (Windows x64 VST3)"
+            $notes = 'Smoove Windows x64 VST3 bundle built by the Windows workflow.'
+          } elseif ($env:GITHUB_REF -eq 'refs/heads/release') {
+            $tag = "v$version"
+            $title = "Smoove $tag (Windows x64 VST3)"
+            $notes = 'Smoove Windows x64 VST3 bundle built by the Windows workflow.'
+          } else {
+            $tag = 'latest'
+            $title = 'Smoove latest (Windows x64 VST3)'
+            $notes = 'Rolling build from the main branch. Built and tested automatically.'
+            $isRolling = $true
+          }
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+          } elseif ($isRolling) {
+            gh release create $tag $asset --title $title --notes $notes --prerelease
+          } else {
+            gh release create $tag $asset --title $title --notes $notes
+          }
+          "Published $asset as $tag"

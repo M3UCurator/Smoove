@@ -47,64 +47,7 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     synthBuffer.setSize (2, juce::jmax (samplesPerBlock, 1024), false, true, false);
 
-    juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) samplesPerBlock, 2 };
-
-    for (auto& voice : chorusVoices)
-    {
-        voice.left.prepare (spec);
-        voice.left.setMaximumDelayInSamples (juce::jmax (1, (int) (sampleRate * 0.06)));
-        voice.left.reset();
-        voice.right.prepare (spec);
-        voice.right.setMaximumDelayInSamples (juce::jmax (1, (int) (sampleRate * 0.06)));
-        voice.right.reset();
-    }
-
-    chorusPhase = 0.0f;
-    chorusHpState[0] = chorusHpState[1] = 0.0f;
-
-    delayLine.prepare (spec);
-    delayLine.setMaximumDelayInSamples (juce::jmax (1, (int) (sampleRate * 2.5)));
-    delayLine.reset();
-
-    for (int ch = 0; ch < 2; ++ch)
-    {
-        satDc[ch] = 0.0f;
-        satToneState[ch] = 0.0f;
-        satPostState[ch] = 0.0f;
-    }
-
-    limiterGain = 1.0f;
-
-    masterGainSmoothed.reset (sampleRate, 0.02);
-    masterMixSmoothed.reset (sampleRate, 0.02);
-    satMixSmoothed.reset (sampleRate, 0.02);
-
-    // ~800 Hz split for the tilt tone control.
-    toneCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 800.0f / (float) sampleRate);
-    toneL = toneR = 0.0f;
-
-    for (int ch = 0; ch < 2; ++ch)
-    {
-        eqLow[ch].reset();
-        eqMid[ch].reset();
-        eqHigh[ch].reset();
-    }
-    delayMixSmoothed.reset (sampleRate, 0.02);
-    delayFeedbackSmoothed.reset (sampleRate, 0.02);
-    delayTimeSmoothed.reset (sampleRate, 0.05);
-
-    // Start every smoother at the value the host will hear on the first block.
-    const auto paramValue = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-
-    masterGainSmoothed.setCurrentAndTargetValue (
-        juce::Decibels::decibelsToGain (paramValue ("masterGain")));
-    masterMixSmoothed.setCurrentAndTargetValue (paramValue ("masterMix"));
-    satMixSmoothed.setCurrentAndTargetValue (paramValue ("satMix"));
-    delayMixSmoothed.setCurrentAndTargetValue (paramValue ("delayMix"));
-    delayFeedbackSmoothed.setCurrentAndTargetValue (paramValue ("delayFeedback"));
-    delayTimeSmoothed.setCurrentAndTargetValue ((float) (sampleRate * 0.25));
-
-    dampedL = dampedR = 0.0f;
+    fxChain.prepare (sampleRate, samplesPerBlock);
 
     mergedMidi.clear();
     keyboardState.reset();
@@ -196,354 +139,63 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 fxMixMod = v;
         }
 
-    //== Chorus (multi-voice, low-cut wet path) ==============================
+    //== FX rack ==============================================================
     const auto param = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
 
-    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 44100.0;
-
-    {
-        const float rate   = param ("chorusRate");
-        const float depth  = param ("chorusDepth");
-        const float mix    = juce::jlimit (0.0f, 1.0f, param ("chorusMix") + fxMixMod);
-        // 0 = Off, 1 = 2 voices, 2 = 3 voices, 3 = 4 voices.
-        const int voicesIndex = juce::jlimit (0, 3, (int) param ("chorusVoices"));
-        const int   voices = (voicesIndex == 0) ? 0 : (voicesIndex + 1);
-        const float spread = param ("chorusSpread");
-        const float feedback = juce::jlimit (0.0f, 0.35f, param ("chorusFeedback"));
-        const float lowCut = param ("chorusLowCut");
-
-        if (voices > 0 && mix > 0.0001f)
-        {
-            chorusHpCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * lowCut / (float) sr);
-
-            const float centreSamples = 0.012f * (float) sr;
-            const float depthSamples  = depth * 0.0045f * (float) sr;
-            const float norm = 1.0f / (float) voices;
-            const float phaseInc = rate / (float) sr;
-
-            auto* left  = synthBuffer.getWritePointer (0);
-            auto* right = synthBuffer.getWritePointer (1);
-
-            for (int i = 0; i < numSamples; ++i)
-            {
-                chorusPhase += phaseInc;
-                if (chorusPhase >= 1.0f)
-                    chorusPhase -= 1.0f;
-
-                float wetL = 0.0f, wetR = 0.0f;
-
-                for (int v = 0; v < voices; ++v)
-                {
-                    const float phase  = chorusPhase + (float) v / (float) voices;
-                    const float angleL = juce::MathConstants<float>::twoPi * phase;
-                    const float angleR = angleL + spread * juce::MathConstants<float>::halfPi;
-
-                    auto& vl = chorusVoices[v].left;
-                    auto& vr = chorusVoices[v].right;
-
-                    const float dL = juce::jlimit (1.0f, (float) vl.getMaximumDelayInSamples() - 1.0f,
-                                                   centreSamples + std::sin (angleL) * depthSamples);
-                    const float dR = juce::jlimit (1.0f, (float) vr.getMaximumDelayInSamples() - 1.0f,
-                                                   centreSamples + std::sin (angleR) * depthSamples);
-                    vl.setDelay (dL);
-                    vr.setDelay (dR);
-
-                    wetL += vl.popSample (0);
-                    wetR += vr.popSample (1);
-                }
-
-                wetL *= norm;
-                wetR *= norm;
-
-                // Low cut on the wet path only, so the dry signal stays intact.
-                chorusHpState[0] += (wetL - chorusHpState[0]) * chorusHpCoeff;
-                chorusHpState[1] += (wetR - chorusHpState[1]) * chorusHpCoeff;
-                wetL -= chorusHpState[0];
-                wetR -= chorusHpState[1];
-
-                for (int v = 0; v < voices; ++v)
-                {
-                    chorusVoices[v].left.pushSample (0, left[i] + std::tanh (wetL * feedback));
-                    chorusVoices[v].right.pushSample (1, right[i] + std::tanh (wetR * feedback));
-                }
-
-                left[i]  += (wetL - left[i])  * mix;
-                right[i] += (wetR - right[i]) * mix;
-            }
-        }
-    }
-
-    //== Tempo-synced delay ==================================================
-    {
-        const float delayMix = juce::jlimit (0.0f, 1.0f, param ("delayMix") + fxMixMod);
-        const bool  sync     = param ("delaySync") > 0.5f;
-        const float feedback = param ("delayFeedback");
-        const float damping  = param ("delayDamping");
-        const bool  pingPong = param ("delayPingPong") > 0.5f;
-        const float width    = param ("delayWidth");
-        const bool  bypass   = param ("delayBypass") > 0.5f;
-
-        // "1/1", "1/2", "1/4", "1/4D", "1/8", "1/8D", "1/8T", "1/16" in beats.
-        static const float divisionBeats[] = { 4.0f, 2.0f, 1.0f, 1.5f, 0.5f, 0.75f, 1.0f / 3.0f, 0.25f };
-        const int divIndex = juce::jlimit (0, 7, (int) param ("delayDiv"));
-
-        const float delaySeconds = sync ? divisionBeats[divIndex] * 60.0f / (float) bpm
-                                        : param ("delayTime");
-
-        delayTimeSmoothed.setTargetValue (
-            juce::jlimit (1.0f, (float) sr * 2.4f, delaySeconds * (float) sr));
-        delayMixSmoothed.setTargetValue (delayMix);
-        delayFeedbackSmoothed.setTargetValue (juce::jlimit (0.0f, 0.7f, feedback));
-
-        const float dampCutoff = 18000.0f * std::pow (0.015f, damping);
-        delayDampingCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * dampCutoff / (float) sr);
-
-        if (! bypass && (delayMix > 0.0001f || delayMixSmoothed.isSmoothing()))
-        {
-            auto* left  = synthBuffer.getWritePointer (0);
-            auto* right = synthBuffer.getWritePointer (1);
-
-            for (int i = 0; i < numSamples; ++i)
-            {
-                delayLine.setDelay (delayTimeSmoothed.getNextValue());
-
-                const float inL = left[i];
-                const float inR = right[i];
-
-                const float wetL = delayLine.popSample (0);
-                const float wetR = delayLine.popSample (1);
-
-                dampedL += (wetL - dampedL) * delayDampingCoeff;
-                dampedR += (wetR - dampedR) * delayDampingCoeff;
-
-                const float fb = delayFeedbackSmoothed.getNextValue();
-
-                if (pingPong)
-                {
-                    // Each tap feeds the other side, so the repeats bounce.
-                    delayLine.pushSample (0, inL + std::tanh (dampedR * fb));
-                    delayLine.pushSample (1, inR + std::tanh (dampedL * fb));
-                }
-                else
-                {
-                    delayLine.pushSample (0, inL + std::tanh (dampedL * fb));
-                    delayLine.pushSample (1, inR + std::tanh (dampedR * fb));
-                }
-
-                const float midWet  = (dampedL + dampedR) * 0.5f;
-                const float sideWet = (dampedL - dampedR) * 0.5f * width;
-
-                const float outL = midWet + sideWet;
-                const float outR = midWet - sideWet;
-
-                const float mix = delayMixSmoothed.getNextValue();
-                left[i]  = inL * (1.0f - mix) + outL * mix;
-                right[i] = inR * (1.0f - mix) + outR * mix;
-            }
-        }
-    }
-
-    //== Saturation stage coefficients =======================================
-    // 0 = Off, 1 = Soft Tube, 2 = Warm Tape, 3 = Hard Clip.
-    const int   satType     = juce::jlimit (0, 3, (int) param ("satType"));
-    const float satDrive    = param ("satDrive");
-    const float satTone     = param ("satTone");
-    const float satBias     = param ("satBias");
-    const int   postFilter  = juce::jlimit (0, 3, (int) param ("satPostFilter"));
-    const float satPreGain  = 1.0f + satDrive * 3.0f;
-    const float satBiasAmt  = satBias * satDrive;
-    const bool  satActive   = satType > 0 && satDrive > 0.0005f;
-
-    satDcCoeff   = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 12.0f / (float) sr);
-    satToneCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 1200.0f / (float) sr);
-
-    static const float postCutoffs[] = { 20000.0f, 16000.0f, 12000.0f, 8000.0f };
-    satPostCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * postCutoffs[postFilter] / (float) sr);
-
-    satMixSmoothed.setTargetValue (juce::jlimit (0.0f, 1.0f, param ("satMix") + fxMixMod));
-
-    //== Master output =======================================================
-    const float gainDb     = param ("masterGain");
-    const bool  clipOn     = param ("masterClip") > 0.5f;
-    const float ceilingLin = juce::Decibels::decibelsToGain (param ("masterCeiling"));
-    const float releaseSec = juce::jmax (0.01f, param ("masterRelease"));
-    const float masterMix  = param ("masterMix");
-    const float tone       = param ("master_tone");
-    const float width      = param ("master_width");
-
-    masterGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainDb));
-    masterMixSmoothed.setTargetValue (masterMix);
-
-    const float limiterReleaseCoeff = std::exp (-1.0f / (releaseSec * (float) sr));
-
-    //== 3-band EQ coefficients (block rate, no allocation) ==================
-    const bool  eqActive = param ("eqBypass") < 0.5f;
-    const float eqMix    = param ("eqMix");
-
-    if (eqActive)
-    {
-        const double eqRate = sr;
-
-        const auto low  = smoove::dsp::Biquad::lowShelf (eqRate, param ("eqLowFreq"), param ("eqLowGain"));
-        const auto mid  = smoove::dsp::Biquad::peak (eqRate, param ("eqMidFreq"),
-                                                     param ("eqMidQ"), param ("eqMidGain"));
-        const auto high = smoove::dsp::Biquad::highShelf (eqRate, param ("eqHighFreq"), param ("eqHighGain"));
-
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            eqLow[ch].setCoefficients (low);
-            eqMid[ch].setCoefficients (mid);
-            eqHigh[ch].setCoefficients (high);
-        }
-    }
-    else
-    {
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            eqLow[ch].reset();
-            eqMid[ch].reset();
-            eqHigh[ch].reset();
-        }
-    }
-
-    float peakL = 0.0f, peakR = 0.0f;
-
-    auto* outLeft  = numChannels > 0 ? buffer.getWritePointer (0) : nullptr;
-    auto* outRight = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
-    const auto* srcL = synthBuffer.getReadPointer (0);
-    const auto* srcR = synthBuffer.getReadPointer (1);
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const float gain  = masterGainSmoothed.getNextValue();
-        const float mix   = masterMixSmoothed.getNextValue();
-        const float blend = satMixSmoothed.getNextValue();
-
-        const float dryL = srcL[i];
-        const float dryR = srcR[i];
-
-        float l = dryL;
-        float r = dryR;
-
-        //== Saturation (bypassed at zero drive) =============================
-        if (satActive)
-        {
-            float sl = l * satPreGain + satBiasAmt;
-            float sr2 = r * satPreGain + satBiasAmt;
-
-            if (satType == 1)
-            {
-                sl  = std::tanh (sl * 1.4f);
-                sr2 = std::tanh (sr2 * 1.4f);
-            }
-            else if (satType == 2)
-            {
-                sl  = sl  / (1.0f + std::abs (sl));
-                sr2 = sr2 / (1.0f + std::abs (sr2));
-            }
-            else
-            {
-                sl  = juce::jlimit (-1.0f, 1.0f, sl);
-                sr2 = juce::jlimit (-1.0f, 1.0f, sr2);
-            }
-
-            // Remove the DC the bias offset introduced.
-            satDc[0] += (sl  - satDc[0]) * satDcCoeff;
-            satDc[1] += (sr2 - satDc[1]) * satDcCoeff;
-            sl  -= satDc[0];
-            sr2 -= satDc[1];
-
-            // Tilt: 0 = dark, 1 = bright.
-            satToneState[0] += (sl  - satToneState[0]) * satToneCoeff;
-            satToneState[1] += (sr2 - satToneState[1]) * satToneCoeff;
-
-            sl  = satToneState[0] * (1.0f - satTone) + (sl  - satToneState[0]) * satTone;
-            sr2 = satToneState[1] * (1.0f - satTone) + (sr2 - satToneState[1]) * satTone;
-
-            satPostState[0] += (sl  - satPostState[0]) * satPostCoeff;
-            satPostState[1] += (sr2 - satPostState[1]) * satPostCoeff;
-
-            l += (satPostState[0] - l) * blend;
-            r += (satPostState[1] - r) * blend;
-        }
-        else
-        {
-            // Keep the saturation state from drifting while the stage is off.
-            satDc[0] = satDc[1] = 0.0f;
-            satToneState[0] = satToneState[1] = 0.0f;
-            satPostState[0] = satPostState[1] = 0.0f;
-        }
-
-        //== 3-band EQ =======================================================
-        if (eqActive)
-        {
-            const float wetL = eqHigh[0].process (eqMid[0].process (eqLow[0].process (l)));
-            const float wetR = eqHigh[1].process (eqMid[1].process (eqLow[1].process (r)));
-
-            l += (wetL - l) * eqMix;
-            r += (wetR - r) * eqMix;
-        }
-
-        //== Stereo width (M/S) then tilt tone ===============================
-        const float mid  = (l + r) * 0.5f;
-        const float side = (l - r) * 0.5f * width;
-
-        l = mid + side;
-        r = mid - side;
-
-        toneL += (l - toneL) * toneCoeff;
-        toneR += (r - toneR) * toneCoeff;
-
-        l = toneL * (1.0f - tone) + (l - toneL) * (1.0f + tone);
-        r = toneR * (1.0f - tone) + (r - toneR) * (1.0f + tone);
-
-        //== Master gain, limiter and clip ===================================
-        const float masterDryL = l;
-        const float masterDryR = r;
-        float mixL = l * gain;
-        float mixR = r * gain;
-
-        const float peak = juce::jmax (std::abs (mixL), std::abs (mixR));
-        const float required = (peak > ceilingLin && peak > 0.0f) ? ceilingLin / peak : 1.0f;
-
-        if (required < limiterGain)
-            limiterGain = required;                      // instant attack
-        else
-            limiterGain = required + (limiterGain - required) * limiterReleaseCoeff;
-
-        mixL *= limiterGain;
-        mixR *= limiterGain;
-
-        if (clipOn)
-        {
-            // Soft clip instead of a hard wall, to avoid the harsh edge.
-            mixL = std::tanh (mixL / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
-            mixR = std::tanh (mixR / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
-        }
-
-        // Master dry/wet, so the limiter can be blended in.
-        mixL = masterDryL + (mixL - masterDryL) * mix;
-        mixR = masterDryR + (mixR - masterDryR) * mix;
-
-        // Final safety soft clip so nothing downstream ever clips hard.
-        mixL = std::tanh (mixL);
-        mixR = std::tanh (mixR);
-
-        if (! std::isfinite (mixL)) mixL = 0.0f;
-        if (! std::isfinite (mixR)) mixR = 0.0f;
-
-        if (outLeft != nullptr)
-        {
-            outLeft[i] = mixL;
-            peakL = juce::jmax (peakL, std::abs (mixL));
-        }
-
-        if (outRight != nullptr)
-        {
-            outRight[i] = mixR;
-            peakR = juce::jmax (peakR, std::abs (mixR));
-        }
-    }
+    smoove::dsp::FxChainParams fxParams;
+
+    fxParams.chorusRate     = param ("chorusRate");
+    fxParams.chorusDepth    = param ("chorusDepth");
+    fxParams.chorusMix      = param ("chorusMix");
+    fxParams.chorusVoices   = (int) param ("chorusVoices");
+    fxParams.chorusSpread   = param ("chorusSpread");
+    fxParams.chorusFeedback = param ("chorusFeedback");
+    fxParams.chorusLowCut   = param ("chorusLowCut");
+
+    fxParams.eqBypass   = param ("eqBypass") > 0.5f;
+    fxParams.eqMix      = param ("eqMix");
+    fxParams.eqLowFreq  = param ("eqLowFreq");
+    fxParams.eqLowGain  = param ("eqLowGain");
+    fxParams.eqMidFreq  = param ("eqMidFreq");
+    fxParams.eqMidGain  = param ("eqMidGain");
+    fxParams.eqMidQ     = param ("eqMidQ");
+    fxParams.eqHighFreq = param ("eqHighFreq");
+    fxParams.eqHighGain = param ("eqHighGain");
+
+    fxParams.delayBypass   = param ("delayBypass") > 0.5f;
+    fxParams.delaySync     = param ("delaySync") > 0.5f;
+    fxParams.delayPingPong = param ("delayPingPong") > 0.5f;
+    fxParams.delayDiv      = (int) param ("delayDiv");
+    fxParams.delayTime     = param ("delayTime");
+    fxParams.delayFeedback = param ("delayFeedback");
+    fxParams.delayDamping  = param ("delayDamping");
+    fxParams.delayWidth    = param ("delayWidth");
+    fxParams.delayMix      = param ("delayMix");
+
+    fxParams.satType       = (int) param ("satType");
+    fxParams.satDrive      = param ("satDrive");
+    fxParams.satTone       = param ("satTone");
+    fxParams.satBias       = param ("satBias");
+    fxParams.satPostFilter = (int) param ("satPostFilter");
+    fxParams.satMix        = param ("satMix");
+
+    fxParams.masterGain    = param ("masterGain");
+    fxParams.masterClip    = param ("masterClip") > 0.5f;
+    fxParams.masterCeiling = param ("masterCeiling");
+    fxParams.masterRelease = param ("masterRelease");
+    fxParams.masterMix     = param ("masterMix");
+    fxParams.masterTone    = param ("master_tone");
+    fxParams.masterWidth   = param ("master_width");
+    fxParams.bpm           = bpm;
+
+    fxChain.process (synthBuffer, fxParams, fxMixMod);
+
+    // Copy the processed synth signal to the host buffer and meter it.
+    const float peakL = fxChain.getPeakLeft();
+    const float peakR = fxChain.getPeakRight();
+
+    for (int ch = 0; ch < juce::jmin (numChannels, 2); ++ch)
+        buffer.copyFrom (ch, 0, synthBuffer, ch, 0, numSamples);
 
     // one-pole release so the meter falls back smoothly
     const float previousL = peakLevel[0].load();
@@ -554,6 +206,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (numChannels == 1)
         peakLevel[1].store (peakLevel[0].load());
 }
+
 
 //==============================================================================
 juce::AudioProcessorEditor* FMSynthAudioProcessor::createEditor()

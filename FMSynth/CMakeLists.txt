@@ -74,6 +74,7 @@ target_sources(FMSynth
         Source/SmooveModMatrix.h
         Source/ModMatrixCard.h
         Source/SmooveEq.h
+        Source/SmooveFxChain.h
         Source/SmooveFormat.h
         Source/SmooveLayout.h
         Source/SmooveLookAndFeel.h
@@ -136,4 +137,31 @@ if(FMSYNTH_BUILD_TESTS)
 
     enable_testing()
     add_test(NAME smoove-dsp COMMAND SmooveTests)
+
+    # Golden-render test over the FX rack. The chain is GUI-free, so this
+    # target needs only juce_dsp and runs without a plug-in host.
+    juce_add_console_app(SmooveFxGoldenTests PRODUCT_NAME "SmooveFxGoldenTests")
+
+    target_sources(SmooveFxGoldenTests
+        PRIVATE
+            Source/Tests/SmooveFxGoldenTests.cpp
+    )
+    target_include_directories(SmooveFxGoldenTests PRIVATE Source)
+
+    target_compile_definitions(SmooveFxGoldenTests
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+    )
+
+    target_link_libraries(SmooveFxGoldenTests
+        PRIVATE
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+
+    add_test(NAME smoove-fx-golden
+             COMMAND SmooveFxGoldenTests "${CMAKE_CURRENT_SOURCE_DIR}/Tests/GoldFx.txt")
 endif()

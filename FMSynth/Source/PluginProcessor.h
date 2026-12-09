@@ -6,6 +6,7 @@
 
 #include "PresetManager.h"
 #include "SmooveEq.h"
+#include "SmooveFxChain.h"
 #include "SynthVoice.h"
 
 //==============================================================================
@@ -84,44 +85,7 @@ private:
     juce::AudioBuffer<float> synthBuffer;
 
     //== Post-synth FX ========================================================
-    // Multi-voice chorus: one modulated delay line per voice per channel.
-    struct ChorusVoiceLines
-    {
-        juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> left  { 9600 };
-        juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> right { 9600 };
-    };
-    ChorusVoiceLines chorusVoices[4];
-    float chorusPhase = 0.0f;
-    float chorusHpCoeff = 0.0f;
-    float chorusHpState[2] { 0.0f, 0.0f };
-
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine { 192000 };
-
-    // Saturation stage state (bias DC block, tilt tone, post low-pass).
-    float satDcCoeff = 0.0f, satToneCoeff = 0.0f, satPostCoeff = 0.0f;
-    float satDc[2] { 0.0f, 0.0f };
-    float satToneState[2] { 0.0f, 0.0f };
-    float satPostState[2] { 0.0f, 0.0f };
-
-    // Limiter.
-    float limiterGain = 1.0f;
-
-    juce::SmoothedValue<float> masterGainSmoothed;
-    juce::SmoothedValue<float> masterMixSmoothed;
-    juce::SmoothedValue<float> satMixSmoothed;
-    juce::SmoothedValue<float> delayMixSmoothed;
-    juce::SmoothedValue<float> delayFeedbackSmoothed;
-    juce::SmoothedValue<float> delayTimeSmoothed;
-
-    float delayDampingCoeff = 0.0f;
-    float dampedL = 0.0f, dampedR = 0.0f;
-
-    // Master tilt tone state.
-    float toneCoeff = 0.0f;
-    float toneL = 0.0f, toneR = 0.0f;
-
-    // 3-band master EQ, one set of filters per channel.
-    smoove::dsp::Biquad eqLow[2], eqMid[2], eqHigh[2];
+    smoove::dsp::FxChain fxChain;
 
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];
