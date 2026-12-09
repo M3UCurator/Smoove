@@ -155,6 +155,7 @@ int main()
     check (near (Format::value (Kind::cents, "+1.2 st"), 120.0), "parse st");
 
     check (Format::kindForParameter ("filter_cutoff") == Kind::cutoff, "kind cutoff");
+    check (Format::kindForParameter ("filter_key_track") == Kind::percent, "kind key track");
     check (Format::kindForParameter ("amp_attack") == Kind::seconds, "kind attack");
     check (Format::kindForParameter ("osc2_fine") == Kind::cents, "kind fine");
     check (Format::kindForParameter ("masterGain") == Kind::decibels, "kind gain");

@@ -37,6 +37,7 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     params.filterCutoff = p ("filter_cutoff");
     params.filterRes    = p ("filter_res");
     params.filterEnvAmt = p ("filter_env_amt");
+    params.filterKeyTrack = p ("filter_key_track");
     params.lfoWave      = p ("lfo_wave");
     params.lfoSync      = p ("lfo_sync");
     params.lfoRetrig    = p ("lfo_retrig");
@@ -306,6 +307,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const float velEnvScale = 1.0f + (noteVelocity - 1.0f)
         * (((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f);
     const float filterEnvAmt   = ((params.filterEnvAmt != nullptr) ? params.filterEnvAmt->load() : 0.0f) * velEnvScale;
+    const float keyTrack       = (params.filterKeyTrack != nullptr) ? params.filterKeyTrack->load() : 0.0f;
+    // 100% tracking moves the cutoff one octave per played octave, with C4 fixed.
+    const float keyTrackOctaves = keyTrack * ((float) currentNote - 60.0f) / 12.0f;
     const float lfoFilterAmt   = (params.lfoFilterAmt != nullptr) ? params.lfoFilterAmt->load() : 0.0f;
     const int   modDestIndex   = juce::jlimit (0, 3, (params.modDest != nullptr) ? (int) params.modDest->load() : 0);
     const float modDestAmt     = (params.modDestAmt != nullptr) ? params.modDestAmt->load() : 0.0f;
@@ -473,7 +477,8 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             const float modCutoffOct = modDestIndex == 0 ? modDestValue * filterEnvOctaves : 0.0f;
 
             const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
-                baseCutoff * std::exp2 (filterEnvAmt * modValue * filterEnvOctaves
+                baseCutoff * std::exp2 (keyTrackOctaves
+                                          + filterEnvAmt * modValue * filterEnvOctaves
                                           + lfoFilterAmt * lfoValue * lfoFilterOctaves
                                           + modCutoffOct
                                           + cutoffOctHeld));

@@ -125,6 +125,7 @@ private:
         std::atomic<float>* filterCutoff { nullptr };
         std::atomic<float>* filterRes    { nullptr };
         std::atomic<float>* filterEnvAmt { nullptr };
+        std::atomic<float>* filterKeyTrack { nullptr };
         std::atomic<float>* lfoWave      { nullptr };
         std::atomic<float>* lfoSync      { nullptr };
         std::atomic<float>* lfoRetrig    { nullptr };

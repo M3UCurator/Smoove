@@ -80,6 +80,7 @@ namespace smoove::params
         addFloat  ("filter_cutoff", "Cutoff", makeRange (20.0f, 20000.0f, 1000.0f), 8000.0f, "Hz");
         addFloat  ("filter_res", "Resonance", makeRange (0.0f, 1.0f), 0.15f);
         addFloat  ("filter_env_amt", "Filter Env", makeRange (-1.0f, 1.0f), 0.0f);
+        addFloat  ("filter_key_track", "Key Track", makeRange (0.0f, 1.0f), 0.0f);
 
         //== LFO ==================================================================
         addChoice ("lfo_wave", "LFO Wave", fm3::lfoWaveformNames(), 0);

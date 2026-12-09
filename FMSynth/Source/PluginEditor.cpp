@@ -226,6 +226,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob   ("filter_cutoff", "CUTOFF", filterKnobs, filterCard);
     addKnob   ("filter_res", "RES", filterKnobs, filterCard);
     addKnob   ("filter_env_amt", "ENV AMT", filterKnobs, filterCard);
+    addKnob   ("filter_key_track", "TRK", filterKnobs, filterCard);
 
     //== LFO =================================================================
     addChoice ("lfo_wave", "WAVE", lfoChoices, lfoCard, true);
@@ -1075,9 +1076,9 @@ void FMSynthAudioProcessorEditor::resized()
         inner.removeFromTop (4);
 
         auto knobRow = inner;
-        const int knobW = knobRow.getWidth() / 3;
+        const int knobW = knobRow.getWidth() / 4;
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             filterKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
         filterGraph.setBounds (graphArea.reduced (2, 2));
