@@ -23,8 +23,6 @@ public:
     juce::String getPresetName (int index) const;
 
     void loadPreset (int index);
-    void nextPreset();
-    void previousPreset();
 
     /** Restores the preset identity (not the parameters, which the caller has
         already applied) from a host/session state tree. */
@@ -33,7 +31,6 @@ public:
     /** When enabled, presets are presented grouped by their standard category
         prefix (BAS, KEY, BEL, ...) instead of bank order. */
     void setGroupByCategory (bool shouldGroup) noexcept  { groupByCategory = shouldGroup; }
-    bool isGroupedByCategory() const noexcept            { return groupByCategory; }
 
     /** Preset indices in the order they should be shown in the browser. */
     juce::Array<int> getDisplayOrder() const;

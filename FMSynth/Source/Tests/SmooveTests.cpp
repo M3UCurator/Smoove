@@ -101,7 +101,7 @@ namespace
 
         auto* voice = new SynthVoice();
         voice->cacheParameters (apvts);
-        voice->prepare (sampleRate, 512);
+        voice->prepare (sampleRate);
 
         juce::Synthesiser synth;
         synth.addVoice (voice);

@@ -63,6 +63,9 @@ namespace smoove::params
                        makeRange (0.0f, 1.0f), i == 0 ? 1.0f : 0.0f);
         }
 
+        addBool  ("osc_sync", "Osc Sync", false);
+        addFloat ("pulse_width", "Pulse Width", makeRange (0.05f, 0.95f), 0.5f);
+
         //== FM matrix ============================================================
         addFloat ("fm_2to1", "FM 2 > 1", makeRange (0.0f, 1.0f), 0.0f);
         addFloat ("fm_3to2", "FM 3 > 2", makeRange (0.0f, 1.0f), 0.0f);
@@ -71,12 +74,12 @@ namespace smoove::params
 
         //== Unison ===============================================================
         layout.add (std::make_unique<juce::AudioParameterChoice> (pid ("unison_voices"), "Unison Voices",
-                   juce::StringArray { "0", "1", "2", "3", "4", "5", "6", "7", "8" }, 1));
+                   juce::StringArray { "Off", "1", "2", "3", "4", "5", "6", "7", "8" }, 1));
         addFloat ("unison_detune", "Unison Detune", makeRange (0.0f, 50.0f), 12.0f, "ct");
         addFloat ("unison_spread", "Unison Spread", makeRange (0.0f, 1.0f), 0.5f);
 
         //== Filter ===============================================================
-        addChoice ("filter_type", "Filter Type", { "LP 12", "LP 24", "BP 12", "HP 12" }, 0);
+        addChoice ("filter_type", "Filter Type", { "LP 12", "LP 24", "BP 12", "HP 12", "NOTCH", "COMB" }, 0);
         addFloat  ("filter_cutoff", "Cutoff", makeRange (20.0f, 20000.0f, 1000.0f), 8000.0f, "Hz");
         addFloat  ("filter_res", "Resonance", makeRange (0.0f, 1.0f), 0.15f);
         addFloat  ("filter_env_amt", "Filter Env", makeRange (-1.0f, 1.0f), 0.0f);

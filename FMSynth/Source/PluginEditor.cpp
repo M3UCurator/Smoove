@@ -210,10 +210,18 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
         const auto suffix = juce::String (i + 1);
 
         addChoice ("osc" + suffix + "_wave", "WAVE", oscWave, oscCard, true);
+
+        auto* preview = new OscWaveDisplay (processor, i);
+        oscWavePreviews.add (preview);
+        oscCard.addAndMakeVisible (preview);
+
         addKnob   ("osc" + suffix + "_ratio", "RATIO", oscRatio, oscCard);
         addKnob   ("osc" + suffix + "_fine", "FINE", oscFine, oscCard);
         addKnob   ("osc" + suffix + "_level", "LEVEL", oscLevel, oscCard);
     }
+
+    addToggle ("osc_sync", "SYNC", oscToggles, oscCard);
+    addKnob   ("pulse_width", "PULSE WIDTH", oscGlobalKnobs, oscCard);
 
     //== FM matrix ============================================================
     addKnob ("fm_2to1", "2 > 1", fmKnobs, fmCard);
@@ -438,8 +446,6 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     presetList.setColour (juce::ListBox::outlineColourId, smoove::ui::Palette::borderSubtle);
     browseCard.addAndMakeVisible (presetList);
 
-    refreshPresetBox();
-
     //== Display / wheels / keyboard =========================================
     content.addAndMakeVisible (wavePreview);
     content.addAndMakeVisible (peakMeter);
@@ -607,6 +613,9 @@ void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaste
 {
     refreshPresetBox();
     updateAddModButtonState();
+
+    for (auto* preview : oscWavePreviews)
+        preview->repaint();
 }
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
@@ -963,7 +972,11 @@ void FMSynthAudioProcessorEditor::resized()
 
     //== Oscillators =========================================================
     {
-        const auto rows = smoove::ui::splitVertical<3> (oscCard.getContentBounds(), 4);
+        auto inner = oscCard.getContentBounds();
+        auto footer = inner.removeFromBottom (42);
+        inner.removeFromBottom (4);
+
+        const auto rows = smoove::ui::splitVertical<3> (inner, 4);
 
         for (int i = 0; i < 3; ++i)
         {
@@ -973,11 +986,19 @@ void FMSynthAudioProcessorEditor::resized()
             oscWave[i]->setBounds (r.removeFromLeft (waveW).reduced (0, 2));
             r.removeFromLeft (4);
 
+            const int previewW = juce::jlimit (30, 48, juce::roundToInt (r.getWidth() * 0.16f));
+            oscWavePreviews[i]->setBounds (r.removeFromLeft (previewW).reduced (0, 2));
+            r.removeFromLeft (4);
+
             const int knobW = r.getWidth() / 3;
             oscRatio[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
             oscFine[i]->setBounds  (r.removeFromLeft (knobW).reduced (1, 0));
             oscLevel[i]->setBounds (r.reduced (1, 0));
         }
+
+        oscToggles[0]->setBounds (footer.removeFromLeft (72).reduced (0, 2));
+        auto pulse = footer.removeFromRight (84);
+        oscGlobalKnobs[0]->setBounds (pulse.reduced (1, 0));
     }
 
     //== FM matrix ===========================================================

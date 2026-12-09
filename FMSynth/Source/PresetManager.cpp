@@ -229,26 +229,6 @@ void PresetManager::restoreFromState (const juce::ValueTree& tree)
     // leave the index alone rather than forcing Init Sine.
 }
 
-void PresetManager::nextPreset()
-{
-    const int count = getNumPresets();
-
-    if (count <= 1)
-        return;
-
-    loadPreset ((currentIndex + 1) % count);
-}
-
-void PresetManager::previousPreset()
-{
-    const int count = getNumPresets();
-
-    if (count <= 1)
-        return;
-
-    loadPreset ((currentIndex - 1 + count) % count);
-}
-
 bool PresetManager::saveUserPreset (const juce::String& name)
 {
     auto dir = presetDir;

@@ -5,12 +5,6 @@
 #include "SmooveModMatrix.h"
 #include "SmooveTempoSync.h"
 
-namespace
-{
-    const float delayDivBeats[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
-    constexpr int numDelayDivs = 6;
-}
-
 //==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::createParameterLayout()
 {
@@ -43,7 +37,7 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     for (int i = 0; i < synth.getNumVoices(); ++i)
         if (auto* voice = dynamic_cast<SynthVoice*> (synth.getVoice (i)))
-            voice->prepare (sampleRate, samplesPerBlock);
+            voice->prepare (sampleRate);
 
     synthBuffer.setSize (2, juce::jmax (samplesPerBlock, 1024), false, true, false);
 

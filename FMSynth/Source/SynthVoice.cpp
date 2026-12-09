@@ -26,6 +26,9 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
         params.oscLevel[i] = p (("osc" + suffix + "_level").toRawUTF8());
     }
 
+    params.oscSync    = p ("osc_sync");
+    params.pulseWidth = p ("pulse_width");
+
     params.fm21         = p ("fm_2to1");
     params.fm32         = p ("fm_3to2");
     params.fm31         = p ("fm_3to1");
@@ -63,10 +66,8 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     modMatrix.cacheParameters (apvts);
 }
 
-void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
+void SynthVoice::prepare (double newSampleRate)
 {
-    juce::ignoreUnused (maxBlockSize);
-
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
 
     ampEnv.setSampleRate (sampleRate);
@@ -77,6 +78,13 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
     juce::dsp::ProcessSpec spec { sampleRate, 512, 2 };
     filterStage1.prepare (spec);
     filterStage2.prepare (spec);
+
+    const int maxCombDelay = juce::jmax (1, (int) (sampleRate * 0.06));
+    combL.prepare (spec);
+    combL.setMaximumDelayInSamples (maxCombDelay);
+    combR.prepare (spec);
+    combR.setMaximumDelayInSamples (maxCombDelay);
+
     resetFilters();
 
     for (int osc = 0; osc < 3; ++osc)
@@ -87,13 +95,17 @@ void SynthVoice::prepare (double newSampleRate, int maxBlockSize)
 void SynthVoice::setCurrentPlaybackSampleRate (double newRate)
 {
     if (newRate > 0.0 && newRate != sampleRate)
-        prepare (newRate, 512);
+        prepare (newRate);
 }
 
 void SynthVoice::resetFilters()
 {
     filterStage1.reset();
     filterStage2.reset();
+    notchL.reset();
+    notchR.reset();
+    combL.reset();
+    combR.reset();
 }
 
 void SynthVoice::randomiseOscPhases()
@@ -168,6 +180,10 @@ void SynthVoice::startNote (int midiNoteNumber, float velocity,
     modEnv.noteOn();
     resetFilters();
     randomiseOscPhases();
+
+    driftPhase = random.nextFloat();
+    driftRateHz = 0.05f + random.nextFloat() * 0.10f;
+    driftOffsetCents = random.nextFloat() * 2.0f - 1.0f;
 
     if (params.lfoRetrig != nullptr && params.lfoRetrig->load() > 0.5f)
         lfo.reset();
@@ -296,16 +312,28 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     }
 
     const float unisonGain = 1.0f / std::sqrt ((float) unisonCount);
+    const bool oscSync = (params.oscSync != nullptr) && params.oscSync->load() > 0.5f;
+    const float pulseWidth = juce::jlimit (0.05f, 0.95f,
+        (params.pulseWidth != nullptr) ? params.pulseWidth->load() : 0.5f);
 
     //== filter ===============================================================
-    const int   filterTypeIndex = juce::jlimit (0, 3, (params.filterType != nullptr) ? (int) params.filterType->load() : 0);
+    const int   filterTypeIndex = juce::jlimit (0, 5, (params.filterType != nullptr) ? (int) params.filterType->load() : 0);
     const bool  lp24       = filterTypeIndex == 1;
+    const bool  notch      = filterTypeIndex == 4;
+    const bool  comb       = filterTypeIndex == 5;
     const float cutoffBase = (params.filterCutoff != nullptr) ? params.filterCutoff->load() : 8000.0f;
     const float resonance  = juce::jlimit (0.0f, 0.98f, (params.filterRes != nullptr) ? params.filterRes->load() : 0.15f);
 
+    if (filterTypeIndex != lastFilterType)
+    {
+        resetFilters();
+        lastFilterType = filterTypeIndex;
+    }
+
     // Soft playing also opens the filter less, which makes velocity expressive.
-    const float velEnvScale = 1.0f + (noteVelocity - 1.0f)
-        * (((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f);
+    const float velSens = ((params.velSens != nullptr) ? params.velSens->load() : 40.0f) * 0.01f;
+    const float velEnvScale = 1.0f + (noteVelocity - 1.0f) * velSens;
+    const float velocityCutoffOctaves = (noteVelocity - 1.0f) * velSens * 3.0f;
     const float filterEnvAmt   = ((params.filterEnvAmt != nullptr) ? params.filterEnvAmt->load() : 0.0f) * velEnvScale;
     const float keyTrack       = (params.filterKeyTrack != nullptr) ? params.filterKeyTrack->load() : 0.0f;
     // 100% tracking moves the cutoff one octave per played octave, with C4 fixed.
@@ -315,6 +343,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     const float modDestAmt     = (params.modDestAmt != nullptr) ? params.modDestAmt->load() : 0.0f;
     const float filterMaxHz    = (float) juce::jmin (sampleRate * 0.45, 20000.0);
 
+    if (! notch && ! comb)
     {
         juce::dsp::StateVariableTPTFilterType type = juce::dsp::StateVariableTPTFilterType::lowpass;
 
@@ -330,7 +359,6 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     //== LFO (free-running or host-synced, with BPM fallback) ==================
     lfo.setWaveform ((params.lfoWave != nullptr) ? (int) params.lfoWave->load() : 0);
     lfo.setSync ((params.lfoSync != nullptr) ? (params.lfoSync->load() > 0.5f) : false);
-    lfo.setRetrigger ((params.lfoRetrig != nullptr) ? (params.lfoRetrig->load() > 0.5f) : true);
     lfo.setFreeRateHz ((params.lfoRate != nullptr) ? params.lfoRate->load() : 5.0f);
     lfo.setTempoBpm (tempoBpm);
 
@@ -361,6 +389,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     float levelModHeld   = 1.0f;
     float cutoffOctHeld  = 0.0f;
     float resModHeld     = 0.0f;
+    float filterResHeld  = resonance;
     float fm21ScaleHeld  = 1.0f;
     float pitchRatioHeld = 1.0f;
 
@@ -413,11 +442,20 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             levelModHeld  = juce::jlimit (0.0f, 4.0f, 1.0f + modDests.ampLevel);
             cutoffOctHeld = modDests.filterCutoffOct;
             resModHeld    = modDests.filterRes;
+            filterResHeld = juce::jlimit (0.0f, 0.98f,
+                (modDestIndex == 1 ? resonance + modDestValue : resonance) + resModHeld);
             fm21ScaleHeld = juce::jmax (0.0f, 1.0f + modDests.fm21);
+
+            driftPhase += driftRateHz * (float) controlInterval / (float) sampleRate;
+            if (driftPhase >= 1.0f)
+                driftPhase -= std::floor (driftPhase);
+
+            const float driftCents = driftOffsetCents
+                + std::sin (juce::MathConstants<float>::twoPi * driftPhase) * 1.5f;
 
             const float modPitchSemis = modDestIndex == 2 ? modDestValue * 12.0f : 0.0f;
             pitchRatioHeld = std::exp2 ((bendSemitones + lfoValue * vibratoDepth
-                                          + modPitchSemis) / 12.0f);
+                                          + modPitchSemis + driftCents / 100.0f) / 12.0f);
         }
 
         const double freq = currentFreq * tuningRatio * (double) pitchRatioHeld;
@@ -442,16 +480,23 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             const float inc2 = baseFreq * ratio[1] * oscFineRatio[1] * oscPitchRatioHeld[1] / (float) sampleRate;
             const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] * oscPitchRatioHeld[2] / (float) sampleRate;
 
+            const bool osc1Wrapped = (oscPhase[0][u] + inc1) >= 1.0f;
             const float phase3 = oscPhase[2][u];
-            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3, random);
-            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2, random);
-            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1, random);
+            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3, random, pulseWidth);
+            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2, random, pulseWidth);
+            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1, random, pulseWidth);
 
             const float sample = s1 * level[0] + s2 * level[1] + s3 * level[2];
 
             oscPhase[0][u] = fm3::wrapPhase (oscPhase[0][u] + inc1);
             oscPhase[1][u] = fm3::wrapPhase (oscPhase[1][u] + inc2);
             oscPhase[2][u] = fm3::wrapPhase (oscPhase[2][u] + inc3);
+
+            if (oscSync && osc1Wrapped)
+            {
+                oscPhase[1][u] = 0.0f;
+                oscPhase[2][u] = 0.0f;
+            }
 
             sumL += sample * unisonPanL[u];
             sumR += sample * unisonPanR[u];
@@ -478,28 +523,65 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
             const float cutoff = juce::jlimit (minCutoffHz, filterMaxHz,
                 baseCutoff * std::exp2 (keyTrackOctaves
+                                          + velocityCutoffOctaves
                                           + filterEnvAmt * modValue * filterEnvOctaves
                                           + lfoFilterAmt * lfoValue * lfoFilterOctaves
                                           + modCutoffOct
                                           + cutoffOctHeld));
 
-            filterStage1.setCutoffFrequency (cutoff);
-            filterStage2.setCutoffFrequency (cutoff);
-
-            const float res = juce::jlimit (0.0f, 0.98f,
-                (modDestIndex == 1 ? resonance + modDestValue : resonance) + resModHeld);
-
-            filterStage1.setResonance (res);
-            filterStage2.setResonance (res);
+            if (notch)
+            {
+                const float q = 0.5f + filterResHeld * 9.5f;
+                const auto coefficients = smoove::dsp::Biquad::notch (sampleRate, cutoff, q);
+                notchL.setCoefficients (coefficients);
+                notchR.setCoefficients (coefficients);
+            }
+            else if (comb)
+            {
+                const float delaySamples = juce::jlimit (1.0f,
+                    (float) combL.getMaximumDelayInSamples() - 1.0f,
+                    (float) sampleRate / juce::jmax (minCutoffHz, cutoff));
+                combL.setDelay (delaySamples);
+                combR.setDelay (delaySamples);
+            }
+            else
+            {
+                filterStage1.setCutoffFrequency (cutoff);
+                filterStage2.setCutoffFrequency (cutoff);
+                filterStage1.setResonance (filterResHeld);
+                filterStage2.setResonance (filterResHeld);
+            }
         }
 
-        float filteredL = filterStage1.processSample (0, sumL);
-        float filteredR = filterStage1.processSample (1, sumR);
+        float filteredL, filteredR;
 
-        if (lp24)
+        if (notch)
         {
-            filteredL = filterStage2.processSample (0, filteredL);
-            filteredR = filterStage2.processSample (1, filteredR);
+            filteredL = notchL.process (sumL);
+            filteredR = notchR.process (sumR);
+        }
+        else if (comb)
+        {
+            const float delayedL = combL.popSample (0);
+            const float delayedR = combR.popSample (1);
+            const float combFeedback = 0.1f + filterResHeld * 0.8f;
+
+            combL.pushSample (0, sumL + delayedL * combFeedback);
+            combR.pushSample (1, sumR + delayedR * combFeedback);
+
+            filteredL = sumL * 0.5f + delayedL * 0.5f * (1.0f - combFeedback);
+            filteredR = sumR * 0.5f + delayedR * 0.5f * (1.0f - combFeedback);
+        }
+        else
+        {
+            filteredL = filterStage1.processSample (0, sumL);
+            filteredR = filterStage1.processSample (1, sumR);
+
+            if (lp24)
+            {
+                filteredL = filterStage2.processSample (0, filteredL);
+                filteredR = filterStage2.processSample (1, filteredR);
+            }
         }
 
         // A NaN or Inf anywhere in the chain would silence the whole voice.
@@ -520,6 +602,4 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         }
     }
 
-    if (! ampEnv.isActive() && isVoiceActive())
-        clearCurrentNote();
 }

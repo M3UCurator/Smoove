@@ -6,6 +6,7 @@
 
 #include "SmooveLfo.h"
 #include "SmooveModMatrix.h"
+#include "SmooveEq.h"
 
 //==============================================================================
 /** Small shared DSP helpers used by the voice and by the UI wave preview. */
@@ -39,7 +40,8 @@ namespace fm3
     }
 
     /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square, 4 noise. */
-    inline float oscillatorSample (int wave, float phase, float dt, juce::Random& random) noexcept
+    inline float oscillatorSample (int wave, float phase, float dt, juce::Random& random,
+                                   float pulseWidth = 0.5f) noexcept
     {
         phase = wrapPhase (phase);
 
@@ -48,9 +50,13 @@ namespace fm3
             case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
             case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
             case 2:  return 2.0f * phase - 1.0f - polyBlep (phase, dt);
-            case 3:  return (phase < 0.5f ? 1.0f : -1.0f)
-                            + polyBlep (phase, dt)
-                            - polyBlep (wrapPhase (phase + 0.5f), dt);
+            case 3:
+            {
+                const float pw = juce::jlimit (0.05f, 0.95f, pulseWidth);
+                return (phase < pw ? 1.0f : -1.0f)
+                       + polyBlep (phase, dt)
+                       - polyBlep (wrapPhase (phase + (1.0f - pw)), dt);
+            }
             case 4:  return random.nextFloat() * 2.0f - 1.0f;
             default: return 0.0f;
         }
@@ -86,7 +92,7 @@ public:
 
     //== Setup =================================================================
     void cacheParameters (juce::AudioProcessorValueTreeState& apvts);
-    void prepare (double newSampleRate, int maxBlockSize);
+    void prepare (double newSampleRate);
 
     //== Driven by the Synthesiser / processor =================================
     void setTempo (double bpm) noexcept              { tempoBpm = bpm; }
@@ -114,6 +120,8 @@ private:
         std::atomic<float>* oscRatio[3]  { nullptr, nullptr, nullptr };
         std::atomic<float>* oscFine[3]   { nullptr, nullptr, nullptr };
         std::atomic<float>* oscLevel[3]  { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscSync      { nullptr };
+        std::atomic<float>* pulseWidth   { nullptr };
         std::atomic<float>* fm21         { nullptr };
         std::atomic<float>* fm32         { nullptr };
         std::atomic<float>* fm31         { nullptr };
@@ -167,8 +175,13 @@ private:
 
     double currentFreq = 0.0;
     double targetFreq  = 0.0;
-    float  glideCoefficient = 1.0f;
+        float glideCoefficient = 1.0f;
     bool   glideActive = false;
+
+    // Slow per-voice pitch drift, so a held note does not sound frozen.
+    float driftPhase = 0.0f;
+    float driftRateHz = 0.1f;
+    float driftOffsetCents = 0.0f;
 
     float oscPhase[3][maxUnison] {};
     float unisonRatio[maxUnison] {};
@@ -181,6 +194,10 @@ private:
 
     juce::dsp::StateVariableTPTFilter<float> filterStage1;
     juce::dsp::StateVariableTPTFilter<float> filterStage2;
+    smoove::dsp::Biquad notchL, notchR;
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combL { 9600 };
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combR { 9600 };
+    int lastFilterType = -1;
 
     juce::SmoothedValue<float> cutoffSmoothed;
 

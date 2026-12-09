@@ -92,11 +92,6 @@ struct WorkstationBounds
     juce::Rectangle<int> filterArea;
     juce::Rectangle<int> modMatrixArea;
 
-    // FX page spans the whole workspace.
-    juce::Rectangle<int> rightColumn;   // kept for compatibility (= column3)
-    juce::Rectangle<int> centerTop;     // kept for compatibility (= column1)
-    juce::Rectangle<int> centerBottom;  // kept for compatibility (= column2)
-
     static WorkstationBounds compute (juce::Rectangle<int> area, int pad = 6, int gap = 6)
     {
         WorkstationBounds out;
@@ -132,10 +127,6 @@ struct WorkstationBounds
         out.column2 = bounds.removeFromLeft (col2W);
         bounds.removeFromLeft (gap);
         out.column3 = bounds.withWidth (col3W);
-
-        out.centerTop    = out.column1;
-        out.centerBottom = out.column2;
-        out.rightColumn  = out.column3;
 
         // Column 1: OSC (56%) + LFO.
         {

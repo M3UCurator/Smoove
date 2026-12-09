@@ -76,6 +76,23 @@ struct Biquad
         return b;
     }
 
+    static Biquad notch (double sampleRate, double freq, double q)
+    {
+        const double w = twoPiFreq (sampleRate, freq);
+        const double cw = std::cos (w);
+        const double sw = std::sin (w);
+        const double alpha = sw / (2.0 * std::max (0.05, q));
+        const double a0 = 1.0 + alpha;
+
+        Biquad b;
+        b.b0 = (float) (1.0 / a0);
+        b.b1 = (float) (-2.0 * cw / a0);
+        b.b2 = (float) (1.0 / a0);
+        b.a1 = (float) (-2.0 * cw / a0);
+        b.a2 = (float) ((1.0 - alpha) / a0);
+        return b;
+    }
+
     static Biquad peak (double sampleRate, double freq, double q, double gainDb)
     {
         const double A = std::pow (10.0, gainDb / 40.0);

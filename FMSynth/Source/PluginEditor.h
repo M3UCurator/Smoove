@@ -324,7 +324,7 @@ private:
             return 2.0f * (x - std::floor (x)) - 1.0f;
         }
 
-        static float wave (int type, float phase)
+        static float wave (int type, float phase, float pulseWidth = 0.5f)
         {
             phase -= std::floor (phase);
 
@@ -333,8 +333,9 @@ private:
                 case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
                 case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
                 case 2:  return 2.0f * phase - 1.0f;
+                case 3:  return phase < pulseWidth ? 1.0f : -1.0f;
                 case 4:  return noise (phase);
-                default: return phase < 0.5f ? 1.0f : -1.0f;
+                default: return phase < pulseWidth ? 1.0f : -1.0f;
             }
         }
 
@@ -386,6 +387,10 @@ private:
             const float fm31 = proc.apvts.getRawParameterValue ("fm_3to1")->load();
             const float fmEnv = proc.apvts.getRawParameterValue ("fm_env_depth")->load();
 
+            float pulseWidth = 0.5f;
+            if (auto* pw = proc.apvts.getRawParameterValue ("pulse_width"))
+                pulseWidth = juce::jlimit (0.05f, 0.95f, pw->load());
+
             juce::Path path;
             const int steps = 180;
 
@@ -393,11 +398,11 @@ private:
             {
                 const float phase = (float) s / (float) (steps - 1) * 4.0f;
                 const float p3 = phase * ratios[2];
-                const float s3 = wave (waves[2], p3);
-                const float s2 = wave (waves[1], phase * ratios[1] + s3 * fm32 * 0.5f);
+                const float s3 = wave (waves[2], p3, pulseWidth);
+                const float s2 = wave (waves[1], phase * ratios[1] + s3 * fm32 * 0.5f, pulseWidth);
                 const float s1 = wave (waves[0], phase * ratios[0]
                                                       + s2 * fm21 * 0.5f
-                                                      + s3 * fm31 * 0.5f);
+                                                      + s3 * fm31 * 0.5f, pulseWidth);
 
                 float v = s1 * levels[0] + s2 * levels[1] + s3 * levels[2];
                 v = juce::jlimit (-1.0f, 1.0f, v * (1.0f + fmEnv * 0.4f));
@@ -424,6 +429,81 @@ private:
         }
 
         FMSynthAudioProcessor& proc;
+    };
+
+    //== One small waveform display in each oscillator row ===================
+    struct OscWaveDisplay : public juce::Component, private juce::Timer
+    {
+        OscWaveDisplay (FMSynthAudioProcessor& p, int index)
+            : proc (p), oscIndex (index)
+        {
+            setInterceptsMouseClicks (false, false);
+            startTimerHz (10);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto b = getLocalBounds().toFloat();
+
+            g.setColour (smoove::ui::Palette::bgDeep);
+            g.fillRoundedRectangle (b, 3.0f);
+            g.setColour (smoove::ui::Palette::borderSubtle);
+            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+
+            auto inner = b.reduced (4.0f, 5.0f);
+
+            if (inner.getWidth() < 4.0f || inner.getHeight() < 4.0f)
+                return;
+
+            g.setColour (smoove::ui::Palette::borderSubtle.withAlpha (0.45f));
+            g.drawHorizontalLine (juce::roundToInt (inner.getCentreY()),
+                                  inner.getX(), inner.getRight());
+
+            const int waveType = readWaveType();
+            const float pulseWidth = readPulseWidth();
+            const int steps = 90;
+            juce::Path path;
+
+            for (int s = 0; s < steps; ++s)
+            {
+                const float t = (float) s / (float) (steps - 1);
+                const float v = WavePreview::wave (waveType, t * 2.0f, pulseWidth);
+                const float x = inner.getX() + inner.getWidth() * t;
+                const float y = inner.getCentreY() - v * inner.getHeight() * 0.42f;
+
+                if (s == 0)
+                    path.startNewSubPath (x, y);
+                else
+                    path.lineTo (x, y);
+            }
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.strokePath (path, juce::PathStrokeType (1.4f));
+        }
+
+    private:
+        int readWaveType() const
+        {
+            const auto id = "osc" + juce::String (oscIndex + 1) + "_wave";
+
+            if (auto* p = proc.apvts.getRawParameterValue (id))
+                return (int) p->load();
+
+            return 0;
+        }
+
+        float readPulseWidth() const
+        {
+            if (auto* p = proc.apvts.getRawParameterValue ("pulse_width"))
+                return juce::jlimit (0.05f, 0.95f, p->load());
+
+            return 0.5f;
+        }
+
+        void timerCallback() override  { repaint(); }
+
+        FMSynthAudioProcessor& proc;
+        int oscIndex = 0;
     };
 
     //== Thin parameter read-outs painted as scope/diagram cards ===============
@@ -567,9 +647,8 @@ private:
             const float fm32 = param ("fm_3to2", 0.0f);
             const float fm31 = param ("fm_3to1", 0.0f);
 
-            auto line = [&g] (juce::Point<float> a, juce::Point<float> b, float amount)
+            auto line = [&g] (juce::Point<float> a, juce::Point<float> b)
             {
-                juce::ignoreUnused (amount);
                 g.setColour (smoove::ui::Palette::borderStrong);
                 g.drawLine (juce::Line<float> (a, b), 1.2f);
             };
@@ -586,9 +665,9 @@ private:
                 g.drawEllipse (rect, 1.0f);
             };
 
-            line (osc3, fm, fm32 + fm31);
-            line (osc2, fm, fm21);
-            line (fm, filt, 1.0f);
+            line (osc3, fm);
+            line (osc2, fm);
+            line (fm, filt);
 
             node (osc1, true);
             node (osc2, fm21 > 0.01f);
@@ -663,7 +742,10 @@ private:
     ModuleCard masterCard   { "MASTER LIMITER", "Master Output & Limiter" };
 
     juce::OwnedArray<ParamChoice> oscWave;
+    juce::OwnedArray<OscWaveDisplay> oscWavePreviews;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
+    juce::OwnedArray<ParamToggle> oscToggles;
+    juce::OwnedArray<ParamKnob>   oscGlobalKnobs;
     juce::OwnedArray<ParamKnob>   fmKnobs;
     juce::OwnedArray<ParamChoice> filterType;
     juce::OwnedArray<ParamKnob>   filterKnobs;

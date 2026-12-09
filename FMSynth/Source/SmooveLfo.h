@@ -6,8 +6,8 @@
 
 namespace smoove::dsp
 {
-    /** A tiny allocation-free LFO that can run free or host-synced, with
-        optional per-note retriggering. Waveforms match the UI list:
+    /** A tiny allocation-free LFO that can run free or host-synced.
+        Waveforms match the UI list:
         0 sine, 1 triangle, 2 saw, 3 square, 4 sample & hold. */
     class Lfo
     {
@@ -20,12 +20,9 @@ namespace smoove::dsp
 
         void setWaveform (int newWave) noexcept      { wave = newWave; }
         void setSync (bool shouldSync) noexcept      { sync = shouldSync; }
-        void setRetrigger (bool shouldRetrig) noexcept { retrigger = shouldRetrig; }
         void setFreeRateHz (float hz) noexcept       { freeRateHz = hz; }
         void setDivisionBeats (float beats) noexcept { divisionBeats = beats; }
         void setTempoBpm (double bpm) noexcept       { tempoBpm = bpm; }
-
-        bool isRetriggered() const noexcept          { return retrigger; }
 
         /** Restarts the cycle (and reseeds S&H) on note-on. */
         void reset() noexcept
@@ -61,8 +58,6 @@ namespace smoove::dsp
             return lastValue;
         }
 
-        float getLastValue() const noexcept { return lastValue; }
-
     private:
         double sampleRate = 44100.0;
         double tempoBpm   = 120.0;
@@ -75,7 +70,6 @@ namespace smoove::dsp
 
         int  wave      = 0;
         bool sync      = false;
-        bool retrigger = true;
 
         juce::Random random;
     };
