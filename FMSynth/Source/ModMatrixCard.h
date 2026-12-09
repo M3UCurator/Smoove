@@ -13,7 +13,7 @@ namespace smoove::ui
 {
     /**
      * Renders 4 modulation rows:
-     *   [Source Combo] -> [Dest Combo] [Bipolar depth slider] [Value readout]
+     *   [Source Combo] -> [Dest Combo] [Value readout] [Bipolar depth slider]
      *
      * Binds directly to modSrc1..4, modDest1..4 and modDepth1..4. The item
      * order comes from SmooveModMatrix.h so it matches the APVTS choices.
@@ -48,7 +48,7 @@ namespace smoove::ui
                 r.depthSlider.setTooltip ("Modulation Depth " + idx);
                 addAndMakeVisible (r.depthSlider);
 
-                r.valueLabel.setJustificationType (juce::Justification::centredRight);
+                r.valueLabel.setJustificationType (juce::Justification::centredLeft);
                 r.valueLabel.setColour (juce::Label::textColourId, Palette::accentTeal);
                 r.valueLabel.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
                 addAndMakeVisible (r.valueLabel);
@@ -80,19 +80,24 @@ namespace smoove::ui
 
                 auto& r = rows[(size_t) i];
 
+                // Keep the read-out a standard gap after the destination box,
+                // then let the depth slider use the rest of the row.
+                constexpr int readoutGap = 6;
+
                 const int totalW = row.getWidth();
                 const int srcW = juce::jlimit (56, 84, juce::roundToInt (totalW * 0.24f));
                 const int dstW = juce::jlimit (74, 118, juce::roundToInt (totalW * 0.32f));
                 const int valW = 38;
-                const int sliderW = juce::jmax (26, totalW - (srcW + dstW + valW + 13));
+                const int sliderW = juce::jmax (26, totalW - (srcW + dstW + valW
+                                                              + 4 + readoutGap * 2));
 
                 r.sourceBox.setBounds (row.removeFromLeft (srcW).reduced (0, 1));
                 row.removeFromLeft (4);
                 r.destBox.setBounds (row.removeFromLeft (dstW).reduced (0, 1));
-                row.removeFromLeft (5);
-                r.depthSlider.setBounds (row.removeFromLeft (sliderW).reduced (0, 3));
-                row.removeFromLeft (4);
+                row.removeFromLeft (readoutGap);
                 r.valueLabel.setBounds (row.removeFromLeft (valW));
+                row.removeFromLeft (readoutGap);
+                r.depthSlider.setBounds (row.removeFromLeft (sliderW).reduced (0, 3));
             }
         }
 
