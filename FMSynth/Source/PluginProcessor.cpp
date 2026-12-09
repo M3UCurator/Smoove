@@ -116,9 +116,10 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         lastModWheel = modValue;
     }
 
-    juce::MidiBuffer uiKeyboardBuffer;
-    keyboardState.processNextMidiBuffer (uiKeyboardBuffer, 0, numSamples, true);
-    mergedMidi.addEvents (uiKeyboardBuffer, 0, numSamples, 0);
+    // Feed the merged stream through the shared keyboard state. It marks the
+    // host's notes as held for the on-screen keyboard and injects the notes
+    // played on that keyboard into the same stream.
+    keyboardState.processNextMidiBuffer (mergedMidi, 0, numSamples, true);
 
     const bool hadMidi = ! mergedMidi.isEmpty();
 

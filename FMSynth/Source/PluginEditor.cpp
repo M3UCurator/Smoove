@@ -477,6 +477,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     keyboard.setLowestVisibleKey (36);
     keyboard.setKeyPressBaseOctave (4);
     keyboard.setScrollButtonsVisible (false);
+    keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId,
+                        smoove::ui::Palette::accentTeal.withAlpha (0.55f));
     content.addAndMakeVisible (keyboard);
 
     //== Page switcher / UI scale ============================================
