@@ -437,7 +437,7 @@ int main()
 
     //== Oscillator sync ======================================================
     // A4 at 441 Hz has a period of exactly 100 samples at 44.1 kHz. Oscillator
-    // 2 runs at 1.7 times that rate, so a free-running square is inverted after
+    // 2 runs at 1.5 times that rate, so a free-running square is inverted after
     // 100 samples, while a synced square repeats.
     auto syncBuffer = [] (bool enabled)
     {
@@ -445,7 +445,7 @@ int main()
         {
             setParameter (a, "osc1_level", 0.0f);
             setParameter (a, "osc2_wave", 3.0f);
-            setParameter (a, "osc2_ratio", 1.7f);
+            setParameter (a, "osc2_ratio", 1.5f);
             setParameter (a, "osc2_level", 1.0f);
             setParameter (a, "osc_sync", enabled ? 1.0f : 0.0f);
         });
