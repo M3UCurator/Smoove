@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "SmooveParameters.h"
 
 namespace
 {
@@ -195,6 +196,182 @@ void PresetManager::loadPreset (int index)
 
     currentIndex = index;
     currentName = getPresetName (index);
+}
+
+void PresetManager::randomize()
+{
+    juce::Random rng;
+
+    for (int i = 0; i < apvts.state.getNumChildren(); ++i)
+    {
+        const auto id = apvts.state.getChild (i).getProperty ("id").toString();
+
+        if (id == tuningParameterId)
+            continue;
+
+        auto* param = apvts.getParameter (id);
+
+        if (param == nullptr)
+            continue;
+
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
+        {
+            const int n = choice->choices.size();
+
+            if (n <= 0)
+                continue;
+
+            const int idx = rng.nextInt (n);
+            const float norm = (n > 1) ? (float) idx / (float) (n - 1) : 0.0f;
+            choice->setValueNotifyingHost (norm);
+        }
+        else if (auto* boolean = dynamic_cast<juce::AudioParameterBool*> (param))
+        {
+            boolean->setValueNotifyingHost (rng.nextBool() ? 1.0f : 0.0f);
+        }
+        else if (auto* floatParam = dynamic_cast<juce::AudioParameterFloat*> (param))
+        {
+            const auto& range = floatParam->getNormalisableRange();
+            const float v = range.snapToLegalValue (range.convertFrom0to1 (rng.nextFloat()));
+            floatParam->setValueNotifyingHost (range.convertTo0to1 (v));
+        }
+    }
+
+    currentName = "Random";
+    currentIndex = -1;
+    currentIsUser = false;
+}
+
+void PresetManager::initialize()
+{
+    const float tuning = readTuning (apvts);
+    resetToDefaults();
+    writeTuning (apvts, tuning);
+
+    currentIndex = 0;
+    currentIsUser = false;
+    currentName = getPresetName (0);
+}
+
+namespace
+{
+    struct TempProcessor : juce::AudioProcessor
+    {
+        TempProcessor()
+            : AudioProcessor (juce::AudioProcessor::BusesProperties().withOutput ("Output",
+                                                                       juce::AudioChannelSet::stereo(), true))
+        {
+        }
+
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        const juce::String getName() const override { return "Temp"; }
+        bool acceptsMidi() const override { return true; }
+        bool producesMidi() const override { return false; }
+        bool isMidiEffect() const override { return false; }
+        double getTailLengthSeconds() const override { return 0.0; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+        bool isBusesLayoutSupported (const juce::AudioProcessor::BusesLayout&) const override { return true; }
+    };
+
+    std::vector<float> featureVector (const juce::AudioProcessorValueTreeState& state)
+    {
+        std::vector<float> v;
+        juce::StringArray ids;
+
+        for (int i = 0; i < state.state.getNumChildren(); ++i)
+        {
+            const auto id = state.state.getChild (i).getProperty ("id").toString();
+
+            if (id.isNotEmpty() && id != tuningParameterId)
+                ids.add (id);
+        }
+
+        ids.sort (true);
+
+        for (auto& id : ids)
+        {
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (state.getParameter (id)))
+            {
+                const auto& range = p->getNormalisableRange();
+                v.push_back (range.convertTo0to1 (p->getValue()));
+            }
+        }
+
+        return v;
+    }
+
+    float euclidean (const std::vector<float>& a, const std::vector<float>& b)
+    {
+        const size_t n = std::min (a.size(), b.size());
+        float sum = 0.0f;
+
+        for (size_t i = 0; i < n; ++i)
+        {
+            const float d = a[i] - b[i];
+            sum += d * d;
+        }
+
+        return std::sqrt (sum);
+    }
+}
+
+juce::Array<int> PresetManager::findSimilarPatches (int count) const
+{
+    const auto currentVec = featureVector (apvts);
+
+    std::vector<std::pair<float, int>> dists;
+
+    for (int i = 0; i < getNumPresets(); ++i)
+    {
+        if (i == currentIndex)
+            continue;
+
+        TempProcessor proc;
+        juce::AudioProcessorValueTreeState temp (proc, nullptr, "PARAMETERS",
+                                                 smoove::params::createLayout());
+
+        if (i < factoryCount)
+        {
+            SynthPresets::applyPresetToAPVTS (i, temp);
+        }
+        else
+        {
+            const int userIndex = i - factoryCount;
+
+            if (! juce::isPositiveAndBelow (userIndex, userFiles.size()))
+                continue;
+
+            if (auto xml = juce::XmlDocument::parse (userFiles[userIndex]))
+            {
+                auto tree = juce::ValueTree::fromXml (*xml);
+
+                if (tree.isValid())
+                    temp.replaceState (tree);
+            }
+        }
+
+        const auto vec = featureVector (temp);
+        dists.push_back ({ euclidean (currentVec, vec), i });
+    }
+
+    std::sort (dists.begin(), dists.end());
+
+    juce::Array<int> result;
+
+    for (int i = 0; i < count && i < (int) dists.size(); ++i)
+        result.add (dists[(size_t) i].second);
+
+    return result;
 }
 
 int PresetManager::findPresetIndexByName (const juce::String& name) const

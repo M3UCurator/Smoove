@@ -24,6 +24,18 @@ public:
 
     void loadPreset (int index);
 
+    /** Sets every parameter to a random value inside its range. Keeps the
+        global A4 tuning. */
+    void randomize();
+
+    /** Resets every parameter to its default value (the Init template). */
+    void initialize();
+
+    /** Returns up to `count` preset indices whose parameter values are closest
+        to the current patch, measured as Euclidean distance in a normalised
+        parameter space. The current preset is excluded. */
+    juce::Array<int> findSimilarPatches (int count) const;
+
     /** Restores the preset identity (not the parameters, which the caller has
         already applied) from a host/session state tree. */
     void restoreFromState (const juce::ValueTree& tree);

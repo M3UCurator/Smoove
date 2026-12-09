@@ -100,6 +100,8 @@ private:
     std::atomic<int>  pendingProgramChange { -1 };
     juce::int64       silentSamples = 0;
 
+    float autoGainSmoothed = 1.0f;
+
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];
     std::atomic<double> currentBpm { 120.0 };

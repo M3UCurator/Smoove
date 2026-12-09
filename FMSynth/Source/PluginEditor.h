@@ -774,7 +774,9 @@ private:
     juce::ListBox presetList { "Presets", this };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },
                      savePreset { "Save" }, deletePreset { "Del" },
-                     groupPreset { "CAT" };
+                     groupPreset { "CAT" },
+                     initPreset { "Init" }, randomPreset { "Rnd" },
+                     similarPreset { "Sim" };
 
     juce::TextButton synthTab { "SYNTH" }, fxTab { "FX" };
     juce::TextButton addModButton { "+" };

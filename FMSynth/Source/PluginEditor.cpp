@@ -377,7 +377,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
             processor.setCurrentProgram (order[position]);
     };
 
-    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset, &groupPreset })
+    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset, &groupPreset,
+                          &initPreset, &randomPreset, &similarPreset })
         content.addAndMakeVisible (*button);
 
     groupPreset.setClickingTogglesState (true);
@@ -404,6 +405,9 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     nextPreset.setTitle ("Next preset");
     savePreset.setTitle ("Save preset");
     deletePreset.setTitle ("Delete preset");
+    initPreset.setTitle ("Initialize patch");
+    randomPreset.setTitle ("Randomize patch");
+    similarPreset.setTitle ("Find similar patches");
 
     auto stepPreset = [this] (int delta)
     {
@@ -422,6 +426,36 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     nextPreset.onClick = [stepPreset] { stepPreset (1); };
     savePreset.onClick = [this] { showSavePresetDialog(); };
     deletePreset.onClick = [this] { showDeletePresetDialog(); };
+    initPreset.onClick = [this]
+    {
+        processor.presetManager.initialize();
+        processor.notifyPresetChanged();
+        refreshPresetBox();
+    };
+    randomPreset.onClick = [this]
+    {
+        processor.presetManager.randomize();
+        processor.notifyPresetChanged();
+        refreshPresetBox();
+    };
+    similarPreset.onClick = [this]
+    {
+        const auto neighbours = processor.presetManager.findSimilarPatches (6);
+
+        if (neighbours.isEmpty())
+            return;
+
+        juce::PopupMenu menu;
+
+        for (int idx : neighbours)
+            menu.addItem (processor.presetManager.getPresetName (idx), [this, idx]
+            {
+                processor.setCurrentProgram (idx);
+                refreshPresetBox();
+            });
+
+        menu.showMenuAsync (juce::PopupMenu::Options());
+    };
 
     presetSearch.setTextToShowWhenEmpty ("Search presets...", smoove::ui::Palette::textMuted);
     presetSearch.setFont (juce::Font (juce::FontOptions (11.0f)));
@@ -940,6 +974,12 @@ void FMSynthAudioProcessorEditor::resized()
         deletePreset.setBounds (top.removeFromLeft (38));
         top.removeFromLeft (2);
         groupPreset.setBounds (top.removeFromLeft (36));
+        top.removeFromLeft (2);
+        initPreset.setBounds (top.removeFromLeft (36));
+        top.removeFromLeft (2);
+        randomPreset.setBounds (top.removeFromLeft (36));
+        top.removeFromLeft (2);
+        similarPreset.setBounds (top.removeFromLeft (36));
         top.removeFromLeft (6);
 
         uiScaleBox.setBounds (top.removeFromLeft (62).withSizeKeepingCentre (
