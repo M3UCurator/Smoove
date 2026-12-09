@@ -98,6 +98,35 @@ namespace smoove::dsp
             primed = false;
         }
 
+        /** Clears every delay and filter so a host can disable and re-enable
+            the plug-in without a click or a stale tail. */
+        void reset() noexcept
+        {
+            for (auto& voice : chorusVoices)
+            {
+                voice.left.reset();
+                voice.right.reset();
+            }
+
+            chorusPhase = 0.0f;
+            chorusHpState[0] = chorusHpState[1] = 0.0f;
+            delayLine.reset();
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                satDc[ch] = satToneState[ch] = satPostState[ch] = 0.0f;
+                eqLow[ch].reset();
+                eqMid[ch].reset();
+                eqHigh[ch].reset();
+            }
+
+            limiterGain = 1.0f;
+            toneL = toneR = 0.0f;
+            dampedL = dampedR = 0.0f;
+            lastPeakL = lastPeakR = 0.0f;
+            primed = false;
+        }
+
         /** Processes a stereo buffer in place and records its peak levels. */
         void process (juce::AudioBuffer<float>& buffer, const FxChainParams& p,
                       float fxMixMod) noexcept

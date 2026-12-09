@@ -38,6 +38,13 @@ public:
     /** Preset indices in the order they should be shown in the browser. */
     juce::Array<int> getDisplayOrder() const;
 
+    /** MIDI program numbers are 0-based and map straight to the preset bank:
+        factory presets first, then the user presets. */
+    int presetIndexForProgramChange (int programNumber) const noexcept
+    {
+        return juce::isPositiveAndBelow (programNumber, getNumPresets()) ? programNumber : -1;
+    }
+
     int getCurrentPresetIndex() const noexcept  { return currentIndex; }
     juce::String getCurrentPresetName() const   { return currentName.isNotEmpty() ? currentName
                                                                                   : getPresetName (currentIndex); }

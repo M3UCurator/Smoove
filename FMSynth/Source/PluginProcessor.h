@@ -10,7 +10,8 @@
 #include "SynthVoice.h"
 
 //==============================================================================
-class FMSynthAudioProcessor : public juce::AudioProcessor
+class FMSynthAudioProcessor : public juce::AudioProcessor,
+                              private juce::AsyncUpdater
 {
 public:
     FMSynthAudioProcessor();
@@ -18,6 +19,7 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
@@ -47,6 +49,9 @@ public:
     /** Host tempo last seen in processBlock (falls back to 120 BPM). */
     double getCurrentBpm() const noexcept { return currentBpm.load(); }
 
+    /** True while Smoove has no voices or tails, so a host can park it. */
+    bool isIdle() const noexcept { return idle.load(); }
+
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
     PresetManager presetManager;
@@ -59,7 +64,10 @@ public:
     void notifyPresetChanged();
 
 private:
-    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    /** Applies a MIDI program change on the message thread, not the audio thread. */
+    void handleAsyncUpdate() override;
 
     //== Voice mode aware synthesiser =========================================
     class FM3Synthesiser : public juce::Synthesiser
@@ -86,6 +94,11 @@ private:
 
     //== Post-synth FX ========================================================
     smoove::dsp::FxChain fxChain;
+
+    //== Smart disable and host program changes ==============================
+    std::atomic<bool> idle { false };
+    std::atomic<int>  pendingProgramChange { -1 };
+    juce::int64       silentSamples = 0;
 
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];

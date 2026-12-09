@@ -60,6 +60,27 @@ void FMSynthAudioProcessor::releaseResources()
     keyboardState.allNotesOff (1);
 }
 
+void FMSynthAudioProcessor::reset()
+{
+    // The host calls this when it disables processing (including a smart
+    // disable). Drop every voice and tail so re-enabling starts clean.
+    synth.allNotesOff (0, false);
+
+    fxChain.reset();
+    synthBuffer.clear();
+    mergedMidi.clear();
+    keyboardState.reset();
+    keyboardState.allNotesOff (1);
+
+    peakLevel[0].store (0.0f);
+    peakLevel[1].store (0.0f);
+
+    silentSamples = 0;
+    idle.store (false);
+    lastPitchWheel = pitchWheelUi.load();
+    lastModWheel = modWheelUi.load();
+}
+
 bool FMSynthAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto& out = layouts.getMainOutputChannelSet();
@@ -104,6 +125,33 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     juce::MidiBuffer uiKeyboardBuffer;
     keyboardState.processNextMidiBuffer (uiKeyboardBuffer, 0, numSamples, true);
     mergedMidi.addEvents (uiKeyboardBuffer, 0, numSamples, 0);
+
+    const bool hadMidi = ! mergedMidi.isEmpty();
+
+    // Host MIDI program changes map straight to the factory/user bank. The
+    // load reads files, so hand it to the message thread via AsyncUpdater.
+    for (const auto metadata : mergedMidi)
+        if (metadata.getMessage().isProgramChange())
+        {
+            pendingProgramChange.store (metadata.getMessage().getProgramChangeNumber());
+            triggerAsyncUpdate();
+            break;
+        }
+
+    // Smart disable: while idle, stay silent until some MIDI arrives.
+    if (idle.load())
+    {
+        if (! hadMidi)
+        {
+            buffer.clear();
+            peakLevel[0].store (peakLevel[0].load() * 0.86f);
+            peakLevel[1].store (peakLevel[1].load() * 0.86f);
+            return;
+        }
+
+        idle.store (false);
+        silentSamples = 0;
+    }
 
     //== Tempo / voice mode ===================================================
     // queryTempoInfo() falls back to a musical BPM when the host reports none.
@@ -205,6 +253,28 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     if (numChannels == 1)
         peakLevel[1].store (peakLevel[0].load());
+
+    //== Smart disable detection =============================================
+    bool anyVoiceActive = false;
+
+    for (int i = 0; i < synth.getNumVoices(); ++i)
+        if (synth.getVoice (i)->isVoiceActive())
+        {
+            anyVoiceActive = true;
+            break;
+        }
+
+    const float blockPeak = juce::jmax (peakL, peakR);
+
+    if (! anyVoiceActive && ! hadMidi && blockPeak < 1.0e-5f)
+        silentSamples += numSamples;
+    else
+        silentSamples = 0;
+
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 44100.0;
+
+    if (silentSamples > (juce::int64) (sr * 2.5))
+        idle.store (true);
 }
 
 
@@ -249,6 +319,19 @@ void FMSynthAudioProcessor::notifyPresetChanged()
 
 void FMSynthAudioProcessor::changeProgramName (int, const juce::String&)
 {
+}
+
+void FMSynthAudioProcessor::handleAsyncUpdate()
+{
+    const int program = pendingProgramChange.exchange (-1);
+
+    if (program < 0)
+        return;
+
+    const int index = presetManager.presetIndexForProgramChange (program);
+
+    if (index >= 0)
+        setCurrentProgram (index);
 }
 
 //==============================================================================

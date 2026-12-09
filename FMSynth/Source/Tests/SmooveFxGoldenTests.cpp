@@ -4,22 +4,23 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "SmooveFxChain.h"
 
 //==============================================================================
-// Golden-render test for the FX rack. A fixed signal is pushed through the
-// chain and a small set of audio features is compared with GoldFx.txt. Any
-// change that alters the sound (but still compiles) moves a feature and fails.
+// Golden-render test for the FX rack at several sample rates. A fixed signal
+// is pushed through the chain and a small set of audio features is compared
+// with GoldFx.txt. Any change that alters the sound (but still compiles) moves
+// a feature and fails. The sample-rate sweep also catches DSP that is only
+// correct at one rate.
 //==============================================================================
 namespace
 {
-    constexpr double sampleRate = 48000.0;
-    constexpr int    blockSize  = 256;
-    constexpr double seconds    = 2.0;
-    constexpr int    numSamples = (int) (sampleRate * seconds);
+    constexpr int    blockSize       = 256;
+    constexpr double durationSeconds = 2.0;
 
     struct Features
     {
@@ -32,9 +33,9 @@ namespace
         float lowBand = 0.0f, midBand = 0.0f, highBand = 0.0f;
     };
 
-    void fillInput (juce::AudioBuffer<float>& buffer)
+    void fillInput (juce::AudioBuffer<float>& buffer, double sampleRate)
     {
-        // A short two-tone burst, then silence, so delay/chorus tails are audible.
+        const int numSamples = buffer.getNumSamples();
         const int burstSamples = (int) (0.30 * sampleRate);
         const int fadeSamples  = (int) (0.005 * sampleRate);
 
@@ -117,8 +118,9 @@ namespace
         p.masterWidth = 1.0f;
     }
 
-    void computeFeatures (const juce::AudioBuffer<float>& b, Features& f)
+    void computeFeatures (const juce::AudioBuffer<float>& b, double sampleRate, Features& f)
     {
+        const int numSamples = b.getNumSamples();
         const auto* l = b.getReadPointer (0);
         const auto* r = b.getReadPointer (1);
 
@@ -199,10 +201,12 @@ namespace
         }
     }
 
-    Features render (const smoove::dsp::FxChainParams& p)
+    Features render (const smoove::dsp::FxChainParams& p, double sampleRate)
     {
+        const int numSamples = (int) (durationSeconds * sampleRate);
+
         juce::AudioBuffer<float> buffer (2, numSamples);
-        fillInput (buffer);
+        fillInput (buffer, sampleRate);
 
         smoove::dsp::FxChain chain;
         chain.prepare (sampleRate, blockSize);
@@ -223,69 +227,33 @@ namespace
         }
 
         Features f;
-        computeFeatures (buffer, f);
+        computeFeatures (buffer, sampleRate, f);
         return f;
     }
 
-    struct Expected
+    struct Field
     {
         const char* name;
         float value;
-        float tolerance; // relative for large values, absolute for small ones
     };
 
-    int compare (const char* scenario, const Features& f, const std::vector<Expected>& expected)
+    std::vector<Field> fieldsOf (const Features& f)
     {
-        int bad = 0;
-
-        auto checkOne = [&] (const char* key, float actual, float want, float tol)
-        {
-            const float diff = std::abs (actual - want);
-            // Keep a small absolute floor so near-zero features stay checked.
-            const float allowed = juce::jmax (1.0e-4f, std::abs (want) * tol);
-
-            if (diff > allowed)
-            {
-                std::printf ("FAIL %s.%s: got %.6f, expected %.6f (+-%.6f)\n",
-                             scenario, key, actual, want, allowed);
-                ++bad;
-            }
+        return {
+            { "rmsL", f.rmsL }, { "rmsR", f.rmsR },
+            { "peakL", f.peakL }, { "peakR", f.peakR },
+            { "correlation", f.correlation },
+            { "dcL", f.dcL }, { "dcR", f.dcR },
+            { "tailRms", f.tailRms },
+            { "centroidHz", f.centroidHz },
+            { "lowBand", f.lowBand }, { "midBand", f.midBand },
+            { "highBand", f.highBand }
         };
-
-        for (const auto& e : expected)
-        {
-            if (std::strcmp (e.name, "rmsL") == 0)            checkOne (e.name, f.rmsL, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "rmsR") == 0)       checkOne (e.name, f.rmsR, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "peakL") == 0)      checkOne (e.name, f.peakL, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "peakR") == 0)      checkOne (e.name, f.peakR, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "correlation") == 0) checkOne (e.name, f.correlation, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "dcL") == 0)        checkOne (e.name, f.dcL, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "dcR") == 0)        checkOne (e.name, f.dcR, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "tailRms") == 0)    checkOne (e.name, f.tailRms, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "centroidHz") == 0) checkOne (e.name, f.centroidHz, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "lowBand") == 0)    checkOne (e.name, f.lowBand, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "midBand") == 0)    checkOne (e.name, f.midBand, e.value, e.tolerance);
-            else if (std::strcmp (e.name, "highBand") == 0)   checkOne (e.name, f.highBand, e.value, e.tolerance);
-            else { std::printf ("FAIL unknown golden key %s\n", e.name); ++bad; }
-        }
-
-        return bad;
     }
 
-    void printFeatures (const char* scenario, const Features& f)
+    std::string keyFor (int rate, const char* scenario, const char* field)
     {
-        std::printf ("%s.rmsL %.6f\n", scenario, f.rmsL);
-        std::printf ("%s.rmsR %.6f\n", scenario, f.rmsR);
-        std::printf ("%s.peakL %.6f\n", scenario, f.peakL);
-        std::printf ("%s.peakR %.6f\n", scenario, f.peakR);
-        std::printf ("%s.correlation %.6f\n", scenario, f.correlation);
-        std::printf ("%s.dcL %.6f\n", scenario, f.dcL);
-        std::printf ("%s.dcR %.6f\n", scenario, f.dcR);
-        std::printf ("%s.tailRms %.6f\n", scenario, f.tailRms);
-        std::printf ("%s.centroidHz %.6f\n", scenario, f.centroidHz);
-        std::printf ("%s.lowBand %.6f\n", scenario, f.lowBand);
-        std::printf ("%s.midBand %.6f\n", scenario, f.midBand);
-        std::printf ("%s.highBand %.6f\n", scenario, f.highBand);
+        return std::to_string (rate) + "." + scenario + "." + field;
     }
 }
 
@@ -294,14 +262,28 @@ int main (int argc, char** argv)
     const std::string goldenPath = argc > 1 ? argv[1] : "GoldFx.txt";
     const bool writeMode = argc > 2 && std::strcmp (argv[2], "--write") == 0;
 
+    const double rates[] = { 44100.0, 48000.0, 96000.0 };
+
     smoove::dsp::FxChainParams full;
     applyFullFx (full);
 
     smoove::dsp::FxChainParams bypass;
     applyBypassFx (bypass);
 
-    const Features fullFeatures   = render (full);
-    const Features bypassFeatures = render (bypass);
+    struct Result
+    {
+        int rate;
+        const char* scenario;
+        Features features;
+    };
+
+    std::vector<Result> results;
+
+    for (double rate : rates)
+    {
+        results.push_back ({ (int) rate, "full",   render (full, rate) });
+        results.push_back ({ (int) rate, "bypass", render (bypass, rate) });
+    }
 
     if (writeMode)
     {
@@ -313,29 +295,14 @@ int main (int argc, char** argv)
             return 1;
         }
 
-        // A tiny helper that writes to the file while keeping printf for the log.
-        auto emit = [out] (const char* key, float v)
-        {
-            std::fprintf (out, "%s %.6f\n", key, (double) v);
-        };
+        for (const auto& r : results)
+            for (const auto& field : fieldsOf (r.features))
+                std::fprintf (out, "%s %.6f\n",
+                              keyFor (r.rate, r.scenario, field.name).c_str(),
+                              (double) field.value);
 
-        auto emitFeatures = [&emit] (const char* scenario, const Features& f)
-        {
-            char key[64];
-            #define EMIT(field) std::snprintf (key, sizeof (key), "%s.%s", scenario, #field); emit (key, f.field)
-            EMIT (rmsL); EMIT (rmsR); EMIT (peakL); EMIT (peakR);
-            EMIT (correlation); EMIT (dcL); EMIT (dcR); EMIT (tailRms);
-            EMIT (centroidHz); EMIT (lowBand); EMIT (midBand); EMIT (highBand);
-            #undef EMIT
-        };
-
-        emitFeatures ("full", fullFeatures);
-        emitFeatures ("bypass", bypassFeatures);
         std::fclose (out);
-
         std::printf ("Wrote golden file %s\n", goldenPath.c_str());
-        printFeatures ("full", fullFeatures);
-        printFeatures ("bypass", bypassFeatures);
         return 0;
     }
 
@@ -348,39 +315,48 @@ int main (int argc, char** argv)
         return 1;
     }
 
-    std::vector<Expected> expected;
-    std::vector<std::string> names;
-    char key[128];
+    std::map<std::string, float> golden;
+    char key[160];
     float value = 0.0f;
 
-    while (std::fscanf (in, "%127s %f", key, &value) == 2)
-    {
-        names.emplace_back (key);
-        expected.push_back ({ names.back().c_str(), value, 0.01f });
-    }
+    while (std::fscanf (in, "%159s %f", key, &value) == 2)
+        golden[key] = value;
 
     std::fclose (in);
 
-    // Point the stored names at the stable string storage.
-    for (size_t i = 0; i < expected.size(); ++i)
-        expected[i].name = names[i].c_str();
+    int failures = 0;
 
-    std::vector<Expected> fullExpected, bypassExpected;
-
-    for (const auto& e : expected)
+    for (const auto& r : results)
     {
-        if (std::strncmp (e.name, "full.", 5) == 0)
-            fullExpected.push_back ({ e.name + 5, e.value, e.tolerance });
-        else if (std::strncmp (e.name, "bypass.", 7) == 0)
-            bypassExpected.push_back ({ e.name + 7, e.value, e.tolerance });
+        for (const auto& field : fieldsOf (r.features))
+        {
+            const auto name = keyFor (r.rate, r.scenario, field.name);
+            const auto it = golden.find (name);
+
+            if (it == golden.end())
+            {
+                std::printf ("FAIL missing golden key %s\n", name.c_str());
+                ++failures;
+                continue;
+            }
+
+            const float want = it->second;
+            const float diff = std::abs (field.value - want);
+
+            // 1% relative, with a small absolute floor so near-zero stays checked.
+            const float allowed = juce::jmax (1.0e-4f, std::abs (want) * 0.01f);
+
+            if (diff > allowed)
+            {
+                std::printf ("FAIL %s: got %.6f, expected %.6f (+-%.6f)\n",
+                             name.c_str(), field.value, want, allowed);
+                ++failures;
+            }
+        }
     }
 
-    int failures = 0;
-    failures += compare ("full", fullFeatures, fullExpected);
-    failures += compare ("bypass", bypassFeatures, bypassExpected);
-
     if (failures == 0)
-        std::printf ("All FX golden checks passed.\n");
+        std::printf ("All FX golden checks passed at 44.1, 48 and 96 kHz.\n");
 
     return failures == 0 ? 0 : 1;
 }

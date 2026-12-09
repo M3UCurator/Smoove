@@ -87,7 +87,7 @@ namespace
 
     /** Renders one held sine note and estimates its frequency from rising
         zero crossings, so the test hears the pitch the voice actually plays. */
-    double renderedPitchHz (float a4Hz, int midiNote)
+    double renderedPitchHz (double sampleRate, float a4Hz, int midiNote)
     {
         TestProcessor proc;
         juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
@@ -101,16 +101,16 @@ namespace
 
         auto* voice = new SynthVoice();
         voice->cacheParameters (apvts);
-        voice->prepare (48000.0, 512);
+        voice->prepare (sampleRate, 512);
 
         juce::Synthesiser synth;
         synth.addVoice (voice);
         synth.addSound (new SynthSound());
-        synth.setCurrentPlaybackSampleRate (48000.0);
+        synth.setCurrentPlaybackSampleRate (sampleRate);
         synth.noteOn (1, midiNote, 1.0f);
 
-        constexpr int numSamples = 96000;
-        constexpr int skipSamples = 2400;
+        const int numSamples  = (int) (sampleRate * 2.0);
+        const int skipSamples = (int) (sampleRate * 0.05);
 
         juce::AudioBuffer<float> buffer (2, numSamples);
         buffer.clear();
@@ -124,7 +124,7 @@ namespace
             if (data[i - 1] <= 0.0f && data[i] > 0.0f)
                 ++crossings;
 
-        return (double) crossings * 48000.0 / (double) (numSamples - skipSamples);
+        return (double) crossings * sampleRate / (double) (numSamples - skipSamples);
     }
 }
 
@@ -216,16 +216,25 @@ int main()
     check (near (high.magnitudeDb (48000.0, 19000.0), 2.0, 0.6), "eq high shelf lift");
     check (near (mid.magnitudeDb (48000.0, 20.0), 0.0, 0.5), "eq bands stay local");
 
-    //== A4 reference tuning =================================================
-    const double a4At440 = renderedPitchHz (440.0f, 69);
-    const double a4At466 = renderedPitchHz (466.0f, 69);
+    //== A4 reference tuning and sample-rate sweep ===========================
+    const double a4_441 = renderedPitchHz (44100.0, 440.0f, 69);
+    const double c4_441 = renderedPitchHz (44100.0, 440.0f, 60);
+    check (near (a4_441, 440.0, 2.0), "44.1 kHz: A4 renders 440 Hz");
+    check (near (c4_441, 261.6255653, 1.5), "44.1 kHz: middle C");
 
-    check (near (a4At440, 440.0, 2.0), "A4 note renders 440 Hz at A4=440");
-    check (near (a4At466, 466.0, 2.5), "A4 note renders 466 Hz at A4=466");
-    check (near (a4At466 / a4At440, 466.0 / 440.0, 0.005), "note pitch scales with A4/440");
+    const double a4_48 = renderedPitchHz (48000.0, 440.0f, 69);
+    const double c4_48 = renderedPitchHz (48000.0, 440.0f, 60);
+    const double a4_48_466 = renderedPitchHz (48000.0, 466.0f, 69);
+    check (near (a4_48, 440.0, 2.0), "48 kHz: A4 renders 440 Hz");
+    check (near (c4_48, 261.6255653, 1.5), "48 kHz: middle C");
+    check (near (a4_48_466 / a4_48, 466.0 / 440.0, 0.005), "48 kHz: pitch scales with A4/440");
 
-    const double middleC = renderedPitchHz (466.0f, 60);
-    check (near (middleC, 261.6255653 * 466.0 / 440.0, 1.5), "non-A note scales with A4/440");
+    const double a4_96 = renderedPitchHz (96000.0, 440.0f, 69);
+    const double c4_96 = renderedPitchHz (96000.0, 440.0f, 60);
+    const double a4_96_466 = renderedPitchHz (96000.0, 466.0f, 69);
+    check (near (a4_96, 440.0, 2.0), "96 kHz: A4 renders 440 Hz");
+    check (near (c4_96, 261.6255653, 1.5), "96 kHz: middle C");
+    check (near (a4_96_466 / a4_96, 466.0 / 440.0, 0.005), "96 kHz: pitch scales with A4/440");
 
     //== A4 stays global across presets ======================================
     {
@@ -240,6 +249,17 @@ int main()
 
         {
             PresetManager presets (apvts, dir);
+
+            const int programCount = presets.getNumPresets();
+            check (programCount > 1, "preset bank has programs");
+            check (presets.presetIndexForProgramChange (0) == 0,
+                   "MIDI PC 0 maps to the first preset");
+            check (presets.presetIndexForProgramChange (programCount - 1) == programCount - 1,
+                   "MIDI PC maps to the last preset");
+            check (presets.presetIndexForProgramChange (programCount) == -1,
+                   "MIDI PC past the bank is ignored");
+            check (presets.presetIndexForProgramChange (-1) == -1,
+                   "negative MIDI PC is ignored");
 
             setParameter (apvts, "a4_tuning", 432.0f);
             presets.loadPreset (1);
@@ -265,6 +285,8 @@ int main()
             setParameter (apvts, "a4_tuning", 444.0f);
             const int userIndex = presets.getPresetNames().indexOf ("Tuning Regression");
             check (userIndex >= 0, "saved user preset is listed");
+            check (presets.presetIndexForProgramChange (userIndex) == userIndex,
+                   "MIDI PC reaches the user preset");
             presets.loadPreset (userIndex);
             check (near (parameterValue (apvts, "a4_tuning"), 444.0, 0.05),
                    "user preset recall keeps session A4");
