@@ -3,6 +3,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <vector>
 
 #include "PresetManager.h"
 #include "SmooveEq.h"
@@ -85,19 +87,25 @@ namespace
         return -1.0f;
     }
 
-    /** Renders one held sine note and estimates its frequency from rising
-        zero crossings, so the test hears the pitch the voice actually plays. */
-    double renderedPitchHz (double sampleRate, float a4Hz, int midiNote)
+    /** Renders one held note with clean defaults, then runs an optional setup
+        lambda so each test can change only the parameters it cares about. */
+    juce::AudioBuffer<float> renderNote (
+        double sampleRate, int midiNote, double seconds,
+        const std::function<void (juce::AudioProcessorValueTreeState&)>& setup = {})
     {
         TestProcessor proc;
         juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
                                                   smoove::params::createLayout());
 
-        setParameter (apvts, "a4_tuning", a4Hz);
+        setParameter (apvts, "a4_tuning", 441.0f);
         setParameter (apvts, "unison_detune", 0.0f);
         setParameter (apvts, "filter_cutoff", 20000.0f);
         setParameter (apvts, "amp_attack", 0.001f);
         setParameter (apvts, "amp_sustain", 1.0f);
+        setParameter (apvts, "vel_sens", 0.0f);
+
+        if (setup)
+            setup (apvts);
 
         auto* voice = new SynthVoice();
         voice->cacheParameters (apvts);
@@ -109,14 +117,23 @@ namespace
         synth.setCurrentPlaybackSampleRate (sampleRate);
         synth.noteOn (1, midiNote, 1.0f);
 
-        const int numSamples  = (int) (sampleRate * 2.0);
-        const int skipSamples = (int) (sampleRate * 0.05);
+        const int numSamples = (int) (sampleRate * seconds);
 
         juce::AudioBuffer<float> buffer (2, numSamples);
         buffer.clear();
         juce::MidiBuffer midi;
         synth.renderNextBlock (buffer, midi, 0, numSamples);
 
+        return buffer;
+    }
+
+    /** Estimates the frequency from rising zero crossings, so the test hears
+        the pitch the voice actually plays. */
+    double zeroCrossingPitch (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                              double skipSeconds)
+    {
+        const int numSamples  = buffer.getNumSamples();
+        const int skipSamples = juce::jlimit (0, numSamples, (int) (sampleRate * skipSeconds));
         const auto* data = buffer.getReadPointer (0);
         int crossings = 0;
 
@@ -124,7 +141,129 @@ namespace
             if (data[i - 1] <= 0.0f && data[i] > 0.0f)
                 ++crossings;
 
-        return (double) crossings * sampleRate / (double) (numSamples - skipSamples);
+        return (double) crossings * sampleRate / (double) juce::jmax (1, numSamples - skipSamples);
+    }
+
+    double rmsBetween (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                       double fromSeconds, double toSeconds)
+    {
+        const int start = juce::jlimit (0, buffer.getNumSamples(), (int) (sampleRate * fromSeconds));
+        const int end   = juce::jlimit (start, buffer.getNumSamples(), (int) (sampleRate * toSeconds));
+        const auto* data = buffer.getReadPointer (0);
+        double sum = 0.0;
+
+        for (int i = start; i < end; ++i)
+            sum += (double) data[i] * (double) data[i];
+
+        return end > start ? std::sqrt (sum / (double) (end - start)) : 0.0;
+    }
+
+    double meanBetween (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                        double fromSeconds, double toSeconds)
+    {
+        const int start = juce::jlimit (0, buffer.getNumSamples(), (int) (sampleRate * fromSeconds));
+        const int end   = juce::jlimit (start, buffer.getNumSamples(), (int) (sampleRate * toSeconds));
+        const auto* data = buffer.getReadPointer (0);
+        double sum = 0.0;
+
+        for (int i = start; i < end; ++i)
+            sum += (double) data[i];
+
+        return end > start ? sum / (double) (end - start) : 0.0;
+    }
+
+    /** Normalised correlation at a fixed lag. A wave that repeats at that lag
+        gives about +1; a wave shifted by half a cycle gives about -1. */
+    double correlationAtLag (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                             int lag, double fromSeconds, double toSeconds)
+    {
+        const int start = juce::jlimit (0, buffer.getNumSamples() - lag,
+                                        (int) (sampleRate * fromSeconds));
+        const int end   = juce::jlimit (start, buffer.getNumSamples() - lag,
+                                        (int) (sampleRate * toSeconds));
+        const auto* data = buffer.getReadPointer (0);
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+
+        for (int i = start; i < end; ++i)
+        {
+            const double x = data[i];
+            const double y = data[i + lag];
+            xy += x * y;
+            xx += x * x;
+            yy += y * y;
+        }
+
+        return (xx > 0.0 && yy > 0.0) ? xy / std::sqrt (xx * yy) : 0.0;
+    }
+
+    /** Interpolated autocorrelation pitch. It resolves small drift far better
+        than a zero-crossing count over a short window. */
+    double autocorrelationPitchHz (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                                   double fromSeconds, double toSeconds, double expectedHz)
+    {
+        const int start  = juce::jlimit (0, buffer.getNumSamples(), (int) (sampleRate * fromSeconds));
+        const int end    = juce::jlimit (start, buffer.getNumSamples(), (int) (sampleRate * toSeconds));
+        const int lagMin = (int) std::floor (sampleRate / (expectedHz * 1.05));
+        const int lagMax = (int) std::ceil  (sampleRate / (expectedHz * 0.95));
+        const auto* data = buffer.getReadPointer (0);
+        std::vector<double> corr ((size_t) lagMax + 2, 0.0);
+
+        for (int lag = lagMin - 1; lag <= lagMax + 1; ++lag)
+        {
+            double xy = 0.0, xx = 0.0, yy = 0.0;
+
+            for (int i = start; i + lag < end; ++i)
+            {
+                const double x = data[i];
+                const double y = data[i + lag];
+                xy += x * y;
+                xx += x * x;
+                yy += y * y;
+            }
+
+            corr[(size_t) lag] = (xx > 0.0 && yy > 0.0) ? xy / std::sqrt (xx * yy) : 0.0;
+        }
+
+        int best = lagMin;
+
+        for (int lag = lagMin + 1; lag <= lagMax; ++lag)
+            if (corr[(size_t) lag] > corr[(size_t) best])
+                best = lag;
+
+        const double prev  = corr[(size_t) best - 1];
+        const double peak  = corr[(size_t) best];
+        const double next  = corr[(size_t) best + 1];
+        const double denom = prev - 2.0 * peak + next;
+        const double offset = std::abs (denom) > 1.0e-12
+                                ? 0.5 * (prev - next) / denom
+                                : 0.0;
+
+        return sampleRate / ((double) best + offset);
+    }
+
+    bool finiteAndBounded (const juce::AudioBuffer<float>& buffer, float limit)
+    {
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            const auto* data = buffer.getReadPointer (ch);
+
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                if (! std::isfinite (data[i]) || std::abs (data[i]) > limit)
+                    return false;
+        }
+
+        return true;
+    }
+
+    double renderedPitchHz (double sampleRate, float a4Hz, int midiNote)
+    {
+        const auto buffer = renderNote (sampleRate, midiNote, 2.0,
+            [a4Hz] (juce::AudioProcessorValueTreeState& apvts)
+            {
+                setParameter (apvts, "a4_tuning", a4Hz);
+            });
+
+        return zeroCrossingPitch (buffer, sampleRate, 0.05);
     }
 }
 
@@ -236,6 +375,124 @@ int main()
     check (near (a4_96, 440.0, 2.0), "96 kHz: A4 renders 440 Hz");
     check (near (c4_96, 261.6255653, 1.5), "96 kHz: middle C");
     check (near (a4_96_466 / a4_96, 466.0 / 440.0, 0.005), "96 kHz: pitch scales with A4/440");
+
+    //== Notch and comb filters ==============================================
+    // A notch far above the note must pass it and keep its pitch.
+    const auto notchAway = renderNote (44100.0, 69, 1.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 4.0f);
+        setParameter (a, "filter_cutoff", 8000.0f);
+    });
+    const double notchAwayRms = rmsBetween (notchAway, 44100.0, 0.2, 0.9);
+    check (notchAwayRms > 0.1, "notch filter is not silent");
+    check (near (zeroCrossingPitch (notchAway, 44100.0, 0.2), 441.0, 2.0),
+           "notch filter keeps the pitch");
+
+    // A notch set to the note frequency must remove that note.
+    const auto notchAtNote = renderNote (44100.0, 69, 1.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 4.0f);
+        setParameter (a, "filter_cutoff", 441.0f);
+    });
+    check (rmsBetween (notchAtNote, 44100.0, 0.2, 0.9) < notchAwayRms * 0.2,
+           "notch at the note frequency removes it");
+
+    // Full resonance must stay finite and bounded.
+    const auto notchHot = renderNote (44100.0, 69, 2.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 4.0f);
+        setParameter (a, "filter_cutoff", 7000.0f);
+        setParameter (a, "filter_res", 1.0f);
+    });
+    check (finiteAndBounded (notchHot, 4.0f), "notch stays finite and bounded at full resonance");
+
+    // A comb tuned to the note period adds in phase and must stay audible.
+    const auto combInTune = renderNote (44100.0, 69, 1.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 5.0f);
+        setParameter (a, "filter_cutoff", 441.0f);
+    });
+    const double combInTuneRms = rmsBetween (combInTune, 44100.0, 0.2, 0.9);
+    check (combInTuneRms > 0.1, "comb filter is not silent");
+    check (near (zeroCrossingPitch (combInTune, 44100.0, 0.2), 441.0, 2.0),
+           "comb filter keeps the pitch");
+
+    // A comb tuned to twice the note frequency delays by half a period, so it
+    // must cancel the note.
+    const auto combCancelled = renderNote (44100.0, 69, 1.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 5.0f);
+        setParameter (a, "filter_cutoff", 882.0f);
+    });
+    check (rmsBetween (combCancelled, 44100.0, 0.2, 0.9) < combInTuneRms * 0.3,
+           "comb at half the note period cancels it");
+
+    const auto combHot = renderNote (44100.0, 69, 3.0, [] (auto& a)
+    {
+        setParameter (a, "filter_type", 5.0f);
+        setParameter (a, "filter_cutoff", 441.0f);
+        setParameter (a, "filter_res", 1.0f);
+    });
+    check (finiteAndBounded (combHot, 4.0f), "comb stays finite and bounded at full resonance");
+
+    //== Oscillator sync ======================================================
+    // A4 at 441 Hz has a period of exactly 100 samples at 44.1 kHz. Oscillator
+    // 2 runs at 1.7 times that rate, so a free-running square is inverted after
+    // 100 samples, while a synced square repeats.
+    auto syncBuffer = [] (bool enabled)
+    {
+        return renderNote (44100.0, 69, 0.5, [enabled] (auto& a)
+        {
+            setParameter (a, "osc1_level", 0.0f);
+            setParameter (a, "osc2_wave", 3.0f);
+            setParameter (a, "osc2_ratio", 1.7f);
+            setParameter (a, "osc2_level", 1.0f);
+            setParameter (a, "osc_sync", enabled ? 1.0f : 0.0f);
+        });
+    };
+
+    const double syncOn  = correlationAtLag (syncBuffer (true),  44100.0, 100, 0.1, 0.15);
+    const double syncOff = correlationAtLag (syncBuffer (false), 44100.0, 100, 0.1, 0.15);
+    check (syncOn > 0.7, "osc sync locks oscillator 2 to oscillator 1");
+    check (syncOff < -0.4, "a free-running oscillator 2 is not locked");
+    check (syncOn - syncOff > 1.0, "sync and free-run differ clearly");
+
+    //== Pulse width ==========================================================
+    auto pulseBuffer = [] (float width)
+    {
+        return renderNote (44100.0, 69, 1.0, [width] (auto& a)
+        {
+            setParameter (a, "osc1_wave", 3.0f);
+            setParameter (a, "pulse_width", width);
+        });
+    };
+
+    const auto widePulse   = pulseBuffer (0.9f);
+    const auto narrowPulse = pulseBuffer (0.1f);
+    check (rmsBetween (widePulse, 44100.0, 0.1, 0.9) > 0.2, "pulse width is not silent");
+    check (meanBetween (widePulse, 44100.0, 0.1, 0.9) > 0.4,
+           "90% pulse width gives a positive square");
+    check (meanBetween (narrowPulse, 44100.0, 0.1, 0.9) < -0.4,
+           "10% pulse width gives a negative square");
+
+    //== Per-voice analog drift ===============================================
+    // A held A4 must stay in tune, but its pitch must move a little over time.
+    const auto driftBuffer = renderNote (44100.0, 69, 9.0);
+    check (rmsBetween (driftBuffer, 44100.0, 0.5, 8.5) > 0.1, "drift render is not silent");
+
+    double driftMinPitch = 1.0e9;
+    double driftMaxPitch = 0.0;
+
+    for (int w = 0; w < 8; ++w)
+    {
+        const double pitch = autocorrelationPitchHz (driftBuffer, 44100.0,
+                                                     0.5 + w, 1.5 + w, 441.0);
+        driftMinPitch = juce::jmin (driftMinPitch, pitch);
+        driftMaxPitch = juce::jmax (driftMaxPitch, pitch);
+        check (near (pitch, 441.0, 1.5), "drift keeps A4 in tune");
+    }
+
+    check (driftMaxPitch - driftMinPitch > 0.05, "drift moves a held note");
 
     //== A4 stays global across presets ======================================
     {
