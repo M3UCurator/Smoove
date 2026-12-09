@@ -163,5 +163,5 @@ if(FMSYNTH_BUILD_TESTS)
     )
 
     add_test(NAME smoove-fx-golden
-             COMMAND SmooveFxGoldenTests "${CMAKE_CURRENT_SOURCE_DIR}/Tests/GoldFx.txt")
+             COMMAND SmooveFxGoldenTests "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tests/GoldFx.txt")
 endif()
