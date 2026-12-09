@@ -1098,10 +1098,9 @@ void FMSynthAudioProcessorEditor::resized()
         masterCard.setBounds (cols[4]);
 
         // One standard dial size and a shared rhythm across the whole rack.
-        // Each card divides its full content height into its knob rows, so no
-        // card is left with a dead band at the bottom, and every knob is placed
-        // at the same compact "caption + dial + read-out" height so the value
-        // never drifts away from its dial.
+        // Each knob cell keeps the same compact "caption + dial + read-out"
+        // height and sits at the top of its row. The first read-out then keeps
+        // a fixed distance from the combo row above it, at every window size.
         constexpr int rowGap    = 8;
         constexpr int colGap    = 8;
         constexpr int choiceH   = 24;
@@ -1110,8 +1109,7 @@ void FMSynthAudioProcessorEditor::resized()
 
         auto knobCell = [knobH] (juce::Rectangle<int> cell)
         {
-            return cell.withSizeKeepingCentre (cell.getWidth(),
-                                               juce::jmin (cell.getHeight(), knobH)).reduced (1, 0);
+            return cell.withHeight (juce::jmin (cell.getHeight(), knobH)).reduced (1, 0);
         };
 
         //== Chorus ==========================================================
