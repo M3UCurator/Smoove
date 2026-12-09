@@ -238,19 +238,21 @@ void PresetManager::randomize()
     }
 
     currentName = "Random";
-    currentIndex = -1;
     currentIsUser = false;
 }
 
 void PresetManager::initialize()
 {
-    const float tuning = readTuning (apvts);
-    resetToDefaults();
-    writeTuning (apvts, tuning);
+    int initIndex = 0;
 
-    currentIndex = 0;
-    currentIsUser = false;
-    currentName = getPresetName (0);
+    for (int i = 0; i < factoryCount; ++i)
+        if (SynthPresets::kFactoryPresets[(size_t) i].category == SynthPresets::Category::INI)
+        {
+            initIndex = i;
+            break;
+        }
+
+    loadPreset (initIndex);
 }
 
 namespace
