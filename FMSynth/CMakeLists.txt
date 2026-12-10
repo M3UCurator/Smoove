@@ -178,4 +178,33 @@ if(FMSYNTH_BUILD_TESTS)
 
     add_test(NAME smoove-fx-golden
              COMMAND SmooveFxGoldenTests "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tests/GoldFx.txt")
+
+    # CPU and RAM profile for a lightweight host. It renders the same voice ->
+    # FX -> auto-gain path as the plug-in and enforces a minimum real-time
+    # factor and a maximum engine memory footprint.
+    juce_add_console_app(SmoovePerf PRODUCT_NAME "SmoovePerf")
+
+    target_sources(SmoovePerf
+        PRIVATE
+            Source/Tests/SmoovePerf.cpp
+            Source/SynthVoice.cpp
+    )
+    target_include_directories(SmoovePerf PRIVATE Source)
+
+    target_compile_definitions(SmoovePerf
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+    )
+
+    target_link_libraries(SmoovePerf
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+
+    add_test(NAME smoove-perf COMMAND SmoovePerf)
 endif()

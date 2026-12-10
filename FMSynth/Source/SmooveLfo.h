@@ -2,6 +2,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include "SmooveSine.h"
+
 #include <cmath>
 
 namespace smoove::dsp
@@ -48,7 +50,7 @@ namespace smoove::dsp
 
             switch (wave)
             {
-                case 0:  lastValue = std::sin (juce::MathConstants<float>::twoPi * phase); break;
+                case 0:  lastValue = smoove::dsp::fastSin (phase); break;
                 case 1:  lastValue = 4.0f * std::abs (phase - 0.5f) - 1.0f; break;
                 case 2:  lastValue = 2.0f * phase - 1.0f; break;
                 case 3:  lastValue = phase < 0.5f ? 1.0f : -1.0f; break;

@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "SmooveEq.h"
+#include "SmooveSine.h"
 
 //==============================================================================
 namespace smoove::dsp
@@ -191,18 +192,16 @@ namespace smoove::dsp
                         for (int v = 0; v < renderVoices; ++v)
                         {
                             const float phase  = chorusPhase + (float) v / (float) renderVoices;
-                            const float angleL = juce::MathConstants<float>::twoPi * phase;
-                            const float angleR = angleL + spread * juce::MathConstants<float>::halfPi;
 
                             auto& vl = chorusVoices[v].left;
                             auto& vr = chorusVoices[v].right;
 
                             const float dL = juce::jlimit (1.0f,
                                                            (float) vl.getMaximumDelayInSamples() - 1.0f,
-                                                           centreSamples + std::sin (angleL) * depthSamples);
+                                                           centreSamples + smoove::dsp::fastSin (phase) * depthSamples);
                             const float dR = juce::jlimit (1.0f,
                                                            (float) vr.getMaximumDelayInSamples() - 1.0f,
-                                                           centreSamples + std::sin (angleR) * depthSamples);
+                                                           centreSamples + smoove::dsp::fastSin (phase + spread * 0.25f) * depthSamples);
                             vl.setDelay (dL);
                             vr.setDelay (dR);
 

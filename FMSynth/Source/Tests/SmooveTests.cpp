@@ -12,6 +12,7 @@
 #include "SmooveEq.h"
 #include "SmooveFormat.h"
 #include "SmooveParameters.h"
+#include "SynthPresets.h"
 #include "SynthVoice.h"
 
 namespace
@@ -420,6 +421,142 @@ namespace
             });
 
         return zeroCrossingPitch (buffer, sampleRate, 0.05);
+    }
+
+    float bufferRms (const juce::AudioBuffer<float>& buffer)
+    {
+        double sum = 0.0;
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+            {
+                const double v = (double) buffer.getSample (ch, i);
+                sum += v * v;
+            }
+
+        const double n = (double) juce::jmax (1, buffer.getNumSamples() * buffer.getNumChannels());
+        return (float) std::sqrt (sum / n);
+    }
+
+    float bufferPeak (const juce::AudioBuffer<float>& buffer)
+    {
+        float peak = 0.0f;
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                peak = juce::jmax (peak, std::abs (buffer.getSample (ch, i)));
+
+        return peak;
+    }
+
+    /** Applies every factory patch, checks the engine values it writes and
+        renders a short note from each, so a broken patch cannot ship. */
+    void checkFactoryPatches()
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        const int presetCount = (int) SynthPresets::kFactoryPresets.size();
+        check (presetCount == 64, "factory bank holds 64 patches");
+
+        juce::StringArray names;
+
+        for (int i = 0; i < presetCount; ++i)
+        {
+            const auto& preset = SynthPresets::kFactoryPresets[(size_t) i];
+            const auto label = preset.getFullDisplayName();
+
+            names.add (label);
+
+            for (auto* p : proc.getParameters())
+                p->setValueNotifyingHost (p->getDefaultValue());
+
+            SynthPresets::applyPresetToAPVTS (i, apvts);
+
+            auto between = [&apvts] (const char* id, float low, float high)
+            {
+                const float v = parameterValue (apvts, id);
+                return v >= low - 1.0e-3f && v <= high + 1.0e-3f;
+            };
+
+            bool valuesOk = between ("osc1_level", 0.2f, 1.0f);
+
+            for (int osc = 1; osc <= 3; ++osc)
+            {
+                const auto suffix = juce::String (osc);
+                valuesOk = valuesOk && between (("osc" + suffix + "_level").toRawUTF8(), 0.0f, 1.0f)
+                           && between (("osc" + suffix + "_wave").toRawUTF8(), 0.0f, 4.0f)
+                           && between (("osc" + suffix + "_ratio").toRawUTF8(), 0.25f, 8.0f)
+                           && between (("osc" + suffix + "_fine").toRawUTF8(), -50.0f, 50.0f);
+            }
+
+            // The engine sums the three levels, so keep the patch inside a
+            // range the master limiter can handle.
+            const float levelSum = parameterValue (apvts, "osc1_level")
+                                     + parameterValue (apvts, "osc2_level")
+                                     + parameterValue (apvts, "osc3_level")
+                                     + parameterValue (apvts, "osc1_sub");
+
+            valuesOk = valuesOk && levelSum >= 0.2f && levelSum <= 3.0f
+                       && between ("osc1_sub", 0.0f, 1.0f)
+                       && between ("osc1_noise", 0.0f, 1.0f)
+                       && between ("fm_2to1", 0.0f, 1.0f)
+                       && between ("fm_3to2", 0.0f, 1.0f)
+                       && between ("fm_3to1", 0.0f, 1.0f)
+                       && between ("fm_env_depth", 0.0f, 1.0f)
+                       && between ("pulse_width", 0.05f, 0.95f)
+                       && between ("unison_voices", 0.0f, 8.0f)
+                       && between ("unison_detune", 0.0f, 50.0f)
+                       && between ("unison_spread", 0.0f, 1.0f)
+                       && between ("filter_type", 0.0f, 5.0f)
+                       && between ("filter_cutoff", 20.0f, 20000.0f)
+                       && between ("filter_res", 0.0f, 1.0f)
+                       && between ("filter_env_amt", -1.0f, 1.0f)
+                       && between ("amp_attack", 0.001f, 10.0f)
+                       && between ("amp_decay", 0.001f, 10.0f)
+                       && between ("amp_sustain", 0.0f, 1.0f)
+                       && between ("amp_release", 0.001f, 10.0f)
+                       && between ("chorusMix", 0.0f, 1.0f)
+                       && between ("satDrive", 0.0f, 1.0f);
+
+            const auto valueMessage = juce::String ("preset values in range: ") + label;
+            check (valuesOk, valueMessage.toRawUTF8());
+
+            // Render a low and a high note from the patch itself.
+            for (int note : { 45, 69 })
+            {
+                const auto buffer = renderNote (44100.0, note, 1.0,
+                    [i] (juce::AudioProcessorValueTreeState& state)
+                    {
+                        SynthPresets::applyPresetToAPVTS (i, state);
+                    });
+
+                const float rms  = bufferRms (buffer);
+                const float peak = bufferPeak (buffer);
+
+                const auto renderMessage = juce::String ("preset makes sound: ") + label
+                                             + " note " + juce::String (note);
+                const auto levelMessage  = juce::String ("preset level is sane: ") + label
+                                             + " note " + juce::String (note);
+
+                check (rms > 0.004f, renderMessage.toRawUTF8());
+                check (finiteAndBounded (buffer, 8.0f) && peak < 3.0f, levelMessage.toRawUTF8());
+            }
+        }
+
+        check (names.size() == presetCount, "every factory patch reports a name");
+
+        auto sorted = names;
+        sorted.sort (true);
+
+        bool unique = true;
+
+        for (int i = 1; i < sorted.size(); ++i)
+            if (sorted[i] == sorted[i - 1])
+                unique = false;
+
+        check (unique, "factory patch names are unique");
     }
 }
 
@@ -1027,6 +1164,9 @@ int main()
 
         dir.deleteRecursively();
     }
+
+    //== Factory patch bank ==================================================
+    checkFactoryPatches();
 
     if (failures == 0)
         std::printf ("All Smoove DSP checks passed.\n");

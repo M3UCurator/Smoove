@@ -520,7 +520,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
         // Control-rate matrix update: it reads this sample's LFO and mod-envelope
         // values (so MOD ENV -> DETUNE works), then holds the shaped values.
-        if ((i % controlInterval) == 0)
+        if ((i & 15) == 0)
         {
             smoove::dsp::ModSources modSources;
             modSources.lfo = lfoValue;
@@ -573,13 +573,27 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
                                    : 1.0f;
 
         const float envDepth = 1.0f + modValue * fmEnvAmt;
-        fmIndexSmoothed[0].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth * modFmScale * fm21ScaleHeld));
-        fmIndexSmoothed[1].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth * modFmScale));
-        fmIndexSmoothed[2].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth * modFmScale));
 
-        const float idx21 = fmIndexSmoothed[0].getNextValue();
-        const float idx32 = fmIndexSmoothed[1].getNextValue();
-        const float idx31 = fmIndexSmoothed[2].getNextValue();
+        // Skip FM smoothing work when no FM depth is set and none is smoothing
+        // to a previous value, so subtractive patches do not pay for FM.
+        const bool fmWork = (fm21Base > 0.0f || fm32Base > 0.0f || fm31Base > 0.0f
+                              || modDestIndex == 3
+                              || fmIndexSmoothed[0].isSmoothing()
+                              || fmIndexSmoothed[1].isSmoothing()
+                              || fmIndexSmoothed[2].isSmoothing());
+
+        float idx21 = 0.0f, idx32 = 0.0f, idx31 = 0.0f;
+
+        if (fmWork)
+        {
+            fmIndexSmoothed[0].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm21Base * fmDepthScale * envDepth * lfoDepth * modFmScale * fm21ScaleHeld));
+            fmIndexSmoothed[1].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm32Base * fmDepthScale * envDepth * lfoDepth * modFmScale));
+            fmIndexSmoothed[2].setTargetValue (juce::jlimit (0.0f, maxFmCycles, fm31Base * fmDepthScale * envDepth * lfoDepth * modFmScale));
+
+            idx21 = fmIndexSmoothed[0].getNextValue();
+            idx32 = fmIndexSmoothed[1].getNextValue();
+            idx31 = fmIndexSmoothed[2].getNextValue();
+        }
 
         float sumL = 0.0f, sumR = 0.0f;
 
@@ -598,10 +612,16 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         const float noiseSample = random.nextFloat() * 2.0f - 1.0f;
 
         // All unison voices run, even when the count is low, so a voice can
-        // fade in and out instead of appearing at full level.
+        // fade in and out instead of appearing at full level. A slot that is
+        // silent and no longer smoothing is skipped outright.
         for (int u = 0; u < maxUnison; ++u)
         {
-            const float voiceGain = unisonVoiceGainSmoothed[u].getNextValue();
+            auto& gainSmoother = unisonVoiceGainSmoothed[u];
+
+            if (! gainSmoother.isSmoothing() && gainSmoother.getCurrentValue() <= 1.0e-4f)
+                continue;
+
+            const float voiceGain = gainSmoother.getNextValue();
 
             if (voiceGain <= 1.0e-4f)
                 continue;
@@ -609,29 +629,55 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             const float baseFreq = (float) (freq * (double) unisonRatio[u]);
 
             const float inc1 = baseFreq * ratio[0] * oscFineRatio[0] * oscPitchRatioHeld[0] / (float) sampleRate;
-            const float inc2 = baseFreq * ratio[1] * oscFineRatio[1] * oscPitchRatioHeld[1] / (float) sampleRate;
-            const float inc3 = baseFreq * ratio[2] * oscFineRatio[2] * oscPitchRatioHeld[2] / (float) sampleRate;
+
+            // Skip oscillator 2 / 3 when their level and FM contribution are
+            // both zero, so a plain patch does not pay for three oscillators.
+            const bool need2 = levelNow[1] > 1.0e-4f || idx21 > 0.0f;
+            const bool need3 = levelNow[2] > 1.0e-4f || idx32 > 0.0f
+                               || idx31 > 0.0f;
 
             const bool osc1Wrapped = (oscPhase[0][u] + inc1) >= 1.0f;
-            const float phase3 = oscPhase[2][u];
-            const float s3 = fm3::oscillatorSample (wave[2], phase3, inc3, random, pulseNow);
-            const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2, random, pulseNow);
-            const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1, random, pulseNow);
+
+            float s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+            float inc2 = 0.0f, inc3 = 0.0f;
+
+            if (need3)
+            {
+                inc3 = baseFreq * ratio[2] * oscFineRatio[2] * oscPitchRatioHeld[2] / (float) sampleRate;
+                s3 = fm3::oscillatorSample (wave[2], oscPhase[2][u], inc3, random, pulseNow);
+            }
+
+            if (need2)
+            {
+                inc2 = baseFreq * ratio[1] * oscFineRatio[1] * oscPitchRatioHeld[1] / (float) sampleRate;
+                s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32,
+                                            inc2, random, pulseNow);
+            }
+
+            s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31,
+                                        inc1, random, pulseNow);
 
             // Sub oscillators run one octave below each oscillator.
-            const float sub1 = std::sin (juce::MathConstants<float>::twoPi * subPhase[0][u]);
-            const float sub2 = std::sin (juce::MathConstants<float>::twoPi * subPhase[1][u]);
-            const float sub3 = std::sin (juce::MathConstants<float>::twoPi * subPhase[2][u]);
+            const float sub1 = subNow[0] > 1.0e-4f ? smoove::dsp::fastSin (subPhase[0][u]) : 0.0f;
+            const float sub2 = (need2 && subNow[1] > 1.0e-4f) ? smoove::dsp::fastSin (subPhase[1][u]) : 0.0f;
+            const float sub3 = (need3 && subNow[2] > 1.0e-4f) ? smoove::dsp::fastSin (subPhase[2][u]) : 0.0f;
 
             const float sample = s1 * levelNow[0] + s2 * levelNow[1] + s3 * levelNow[2]
                                    + sub1 * subNow[0] + sub2 * subNow[1] + sub3 * subNow[2];
 
             oscPhase[0][u] = fm3::wrapPhase (oscPhase[0][u] + inc1);
-            oscPhase[1][u] = fm3::wrapPhase (oscPhase[1][u] + inc2);
-            oscPhase[2][u] = fm3::wrapPhase (oscPhase[2][u] + inc3);
-            subPhase[0][u] = fm3::wrapPhase (subPhase[0][u] + inc1 * 0.5f);
-            subPhase[1][u] = fm3::wrapPhase (subPhase[1][u] + inc2 * 0.5f);
-            subPhase[2][u] = fm3::wrapPhase (subPhase[2][u] + inc3 * 0.5f);
+
+            if (need2)
+                oscPhase[1][u] = fm3::wrapPhase (oscPhase[1][u] + inc2);
+            if (need3)
+                oscPhase[2][u] = fm3::wrapPhase (oscPhase[2][u] + inc3);
+
+            if (subNow[0] > 1.0e-4f)
+                subPhase[0][u] = fm3::wrapPhase (subPhase[0][u] + inc1 * 0.5f);
+            if (need2 && subNow[1] > 1.0e-4f)
+                subPhase[1][u] = fm3::wrapPhase (subPhase[1][u] + inc2 * 0.5f);
+            if (need3 && subNow[2] > 1.0e-4f)
+                subPhase[2][u] = fm3::wrapPhase (subPhase[2][u] + inc3 * 0.5f);
 
             if (oscSync && osc1Wrapped)
             {
@@ -648,8 +694,11 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         sumL *= unisonNorm;
         sumR *= unisonNorm;
 
-        sumL += noiseSample * noiseNow;
-        sumR += noiseSample * noiseNow;
+        if (noiseNow > 1.0e-4f)
+        {
+            sumL += noiseSample * noiseNow;
+            sumR += noiseSample * noiseNow;
+        }
 
         // Per-voice drive: control-rate gain and a cheap rational soft clip, so
         // there is no tanh in the per-sample path. The blend lets the shaper

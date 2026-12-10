@@ -7,6 +7,7 @@
 #include "SmooveLfo.h"
 #include "SmooveModMatrix.h"
 #include "SmooveEq.h"
+#include "SmooveSine.h"
 
 //==============================================================================
 /** Small shared DSP helpers used by the voice and by the UI wave preview. */
@@ -47,7 +48,7 @@ namespace fm3
 
         switch (wave)
         {
-            case 0:  return std::sin (juce::MathConstants<float>::twoPi * phase);
+            case 0:  return smoove::dsp::fastSin (phase);
             case 1:  return 4.0f * std::abs (phase - 0.5f) - 1.0f;
             case 2:  return 2.0f * phase - 1.0f - polyBlep (phase, dt);
             case 3:
@@ -200,8 +201,8 @@ private:
     juce::dsp::StateVariableTPTFilter<float> filterStage1;
     juce::dsp::StateVariableTPTFilter<float> filterStage2;
     smoove::dsp::Biquad notchL, notchR;
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combL { 9600 };
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combR { 9600 };
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combL { 3072 };
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combR { 3072 };
 
     // Filter type is switched behind a short fade, because the two filters
     // never agree on the sample value at the join. A hard switch pops.
