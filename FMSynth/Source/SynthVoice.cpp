@@ -24,6 +24,8 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
         params.oscRatio[i] = p (("osc" + suffix + "_ratio").toRawUTF8());
         params.oscFine[i]  = p (("osc" + suffix + "_fine").toRawUTF8());
         params.oscLevel[i] = p (("osc" + suffix + "_level").toRawUTF8());
+        params.oscSub[i]   = p (("osc" + suffix + "_sub").toRawUTF8());
+        params.oscNoise[i] = p (("osc" + suffix + "_noise").toRawUTF8());
     }
 
     params.oscSync    = p ("osc_sync");
@@ -114,7 +116,10 @@ void SynthVoice::randomiseOscPhases()
     // loud, phase-coherent copy of the same oscillator.
     for (int osc = 0; osc < 3; ++osc)
         for (int u = 0; u < maxUnison; ++u)
+        {
             oscPhase[osc][u] = random.nextFloat();
+            subPhase[osc][u] = random.nextFloat();
+        }
 }
 
 void SynthVoice::updateEnvelopeParameters()
@@ -275,6 +280,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
     float       ratio[3]  = { (params.oscRatio[0] != nullptr) ? params.oscRatio[0]->load() : 1.0f,
                               (params.oscRatio[1] != nullptr) ? params.oscRatio[1]->load() : 2.0f,
                               (params.oscRatio[2] != nullptr) ? params.oscRatio[2]->load() : 3.0f };
+    const float subLevel[3]   = { (params.oscSub[0] != nullptr) ? params.oscSub[0]->load() : 0.0f,
+                                  (params.oscSub[1] != nullptr) ? params.oscSub[1]->load() : 0.0f,
+                                  (params.oscSub[2] != nullptr) ? params.oscSub[2]->load() : 0.0f };
+    const float noiseLevel[3] = { (params.oscNoise[0] != nullptr) ? params.oscNoise[0]->load() : 0.0f,
+                                  (params.oscNoise[1] != nullptr) ? params.oscNoise[1]->load() : 0.0f,
+                                  (params.oscNoise[2] != nullptr) ? params.oscNoise[2]->load() : 0.0f };
+    const float noiseTotal    = juce::jlimit (0.0f, 1.0f, noiseLevel[0] + noiseLevel[1] + noiseLevel[2]);
 
     for (int i = 0; i < 3; ++i)
     {
@@ -472,6 +484,10 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
         float sumL = 0.0f, sumR = 0.0f;
 
+        // One noise source per sample, shared by the three oscillator noise
+        // dials so the CPU cost stays low.
+        const float noiseSample = random.nextFloat() * 2.0f - 1.0f;
+
         for (int u = 0; u < unisonCount; ++u)
         {
             const float baseFreq = (float) (freq * (double) unisonRatio[u]);
@@ -486,16 +502,27 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             const float s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32, inc2, random, pulseWidth);
             const float s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31, inc1, random, pulseWidth);
 
-            const float sample = s1 * level[0] + s2 * level[1] + s3 * level[2];
+            // Sub oscillators run one octave below each oscillator.
+            const float sub1 = std::sin (juce::MathConstants<float>::twoPi * subPhase[0][u]);
+            const float sub2 = std::sin (juce::MathConstants<float>::twoPi * subPhase[1][u]);
+            const float sub3 = std::sin (juce::MathConstants<float>::twoPi * subPhase[2][u]);
+
+            const float sample = s1 * level[0] + s2 * level[1] + s3 * level[2]
+                                   + sub1 * subLevel[0] + sub2 * subLevel[1] + sub3 * subLevel[2];
 
             oscPhase[0][u] = fm3::wrapPhase (oscPhase[0][u] + inc1);
             oscPhase[1][u] = fm3::wrapPhase (oscPhase[1][u] + inc2);
             oscPhase[2][u] = fm3::wrapPhase (oscPhase[2][u] + inc3);
+            subPhase[0][u] = fm3::wrapPhase (subPhase[0][u] + inc1 * 0.5f);
+            subPhase[1][u] = fm3::wrapPhase (subPhase[1][u] + inc2 * 0.5f);
+            subPhase[2][u] = fm3::wrapPhase (subPhase[2][u] + inc3 * 0.5f);
 
             if (oscSync && osc1Wrapped)
             {
                 oscPhase[1][u] = 0.0f;
                 oscPhase[2][u] = 0.0f;
+                // The sub stays free-running: resetting it at the master rate
+                // would pull it up to the master pitch instead of one octave down.
             }
 
             sumL += sample * unisonPanL[u];
@@ -504,6 +531,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
         sumL *= unisonGain;
         sumR *= unisonGain;
+
+        sumL += noiseSample * noiseTotal;
+        sumR += noiseSample * noiseTotal;
 
         // Per-voice drive: control-rate gain and a cheap rational soft clip, so
         // there is no tanh in the per-sample path.

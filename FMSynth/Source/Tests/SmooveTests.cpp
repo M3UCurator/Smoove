@@ -158,6 +158,72 @@ namespace
         return end > start ? std::sqrt (sum / (double) (end - start)) : 0.0;
     }
 
+    /** Goertzel amplitude of one frequency in a window. A pure sine of that
+        frequency gives its peak amplitude; other tones give nearly zero. */
+    double toneAmplitude (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                          double frequency, double fromSeconds, double toSeconds)
+    {
+        const int start = juce::jlimit (0, buffer.getNumSamples(), (int) (sampleRate * fromSeconds));
+        const int end   = juce::jlimit (start, buffer.getNumSamples(), (int) (sampleRate * toSeconds));
+        const int count = end - start;
+
+        if (count <= 1)
+            return 0.0;
+
+        const double w = juce::MathConstants<double>::twoPi * frequency / sampleRate;
+        const double c = 2.0 * std::cos (w);
+        const auto* data = buffer.getReadPointer (0);
+        double s1 = 0.0, s2 = 0.0;
+
+        for (int i = start; i < end; ++i)
+        {
+            const double s0 = (double) data[i] + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+
+        const double power = s1 * s1 + s2 * s2 - c * s1 * s2;
+        return 2.0 * std::sqrt (juce::jmax (0.0, power)) / (double) count;
+    }
+
+    /** Total power in a set of logarithmically spaced bands. A steady tone
+        only lights up its own band; broadband noise raises every band. */
+    double toneBandPower (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                          double fromSeconds, double toSeconds,
+                          double firstHz, double lastHz, int bands)
+    {
+        double sum = 0.0;
+
+        for (int b = 0; b < bands; ++b)
+        {
+            const double t = bands > 1 ? (double) b / (double) (bands - 1) : 0.0;
+            const double f = firstHz * std::pow (lastHz / firstHz, t);
+            const double a = toneAmplitude (buffer, sampleRate, f, fromSeconds, toSeconds);
+            sum += a * a;
+        }
+
+        return sum;
+    }
+
+    /** Energy of the first difference, which rises with high frequencies. A
+        low sine stays small; broadband noise gives a large value. */
+    double highBandEnergy (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                           double fromSeconds, double toSeconds)
+    {
+        const int start = juce::jlimit (0, buffer.getNumSamples(), (int) (sampleRate * fromSeconds));
+        const int end   = juce::jlimit (start, buffer.getNumSamples(), (int) (sampleRate * toSeconds));
+        const auto* data = buffer.getReadPointer (0);
+        double sum = 0.0;
+
+        for (int i = start + 1; i < end; ++i)
+        {
+            const double d = (double) data[i] - (double) data[i - 1];
+            sum += d * d;
+        }
+
+        return end > start + 1 ? std::sqrt (sum / (double) (end - start - 1)) : 0.0;
+    }
+
     double meanBetween (const juce::AudioBuffer<float>& buffer, double sampleRate,
                         double fromSeconds, double toSeconds)
     {
@@ -474,6 +540,60 @@ int main()
            "90% pulse width gives a positive square");
     check (meanBetween (narrowPulse, 44100.0, 0.1, 0.9) < -0.4,
            "10% pulse width gives a negative square");
+
+    //== SUB and NOISE ========================================================
+    // A4 = 441 Hz, so one octave down is 220.5 Hz. Both dials at 0% must add
+    // nothing; at 100% SUB adds the octave-down tone and NOISE adds broadband
+    // energy far from the note.
+    auto subNoiseBuffer = [] (float subLevel, float noiseLevel)
+    {
+        return renderNote (44100.0, 69, 1.0, [subLevel, noiseLevel] (auto& a)
+        {
+            setParameter (a, "osc1_wave", 0.0f);
+            setParameter (a, "osc1_level", 1.0f);
+            setParameter (a, "osc1_sub", subLevel);
+            setParameter (a, "osc1_noise", noiseLevel);
+            setParameter (a, "osc2_level", 0.0f);
+            setParameter (a, "osc3_level", 0.0f);
+        });
+    };
+
+    const auto subOff = subNoiseBuffer (0.0f, 0.0f);
+    const auto subOn  = subNoiseBuffer (1.0f, 0.0f);
+    const double subOffTone = toneAmplitude (subOff, 44100.0, 220.5, 0.05, 0.95);
+    const double subOnTone  = toneAmplitude (subOn,  44100.0, 220.5, 0.05, 0.95);
+    check (subOffTone < 0.02, "sub at 0% adds no octave-down tone");
+    check (subOnTone > 0.3, "sub adds a tone one octave down");
+    check (subOnTone > subOffTone * 10.0, "sub tone is clearly above the 0% case");
+
+    // SYNC must not pull the sub up to the master pitch. Resetting the sub
+    // phase at every master cycle would move the tone from 220.5 Hz to 441 Hz.
+    const auto syncSub = renderNote (44100.0, 69, 1.0, [] (auto& a)
+    {
+        setParameter (a, "osc1_wave", 0.0f);
+        setParameter (a, "osc1_level", 1.0f);
+        setParameter (a, "osc1_sub", 1.0f);
+        setParameter (a, "osc2_level", 0.0f);
+        setParameter (a, "osc3_level", 0.0f);
+        setParameter (a, "osc_sync", 1.0f);
+    });
+    const double syncSubTone = toneAmplitude (syncSub, 44100.0, 220.5, 0.05, 0.95);
+    check (syncSubTone > 0.3, "sync keeps the sub one octave down");
+    check (near (syncSubTone, subOnTone, 0.1), "sync does not move the sub pitch");
+
+    const auto noiseOff = subNoiseBuffer (0.0f, 0.0f);
+    const auto noiseOn  = subNoiseBuffer (0.0f, 1.0f);
+    const double noiseOffHigh = highBandEnergy (noiseOff, 44100.0, 0.05, 0.95);
+    const double noiseOnHigh  = highBandEnergy (noiseOn,  44100.0, 0.05, 0.95);
+    const double noiseOffBand = toneBandPower (noiseOff, 44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
+    const double noiseOnBand  = toneBandPower (noiseOn,  44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
+    const double noiseLow     = toneAmplitude (noiseOn, 44100.0, 220.5, 0.05, 0.95);
+    check (noiseOffHigh < 0.08, "noise at 0% adds no high-band energy");
+    check (noiseOnHigh > 0.3, "noise raises the high band");
+    check (noiseOnHigh > noiseOffHigh * 5.0, "noise high band is clearly above 0%");
+    check (noiseOffBand < 2.0e-5, "noise at 0% is silent across the spectrum");
+    check (noiseOnBand > 1.0e-4, "noise fills many bands far above the note");
+    check (noiseLow < 0.05, "noise alone adds no octave-down tone");
 
     //== Per-voice analog drift ===============================================
     // A held A4 must stay in tune, but its pitch must move a little over time.

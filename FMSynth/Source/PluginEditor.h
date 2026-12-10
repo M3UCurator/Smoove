@@ -431,81 +431,6 @@ private:
         FMSynthAudioProcessor& proc;
     };
 
-    //== One small waveform display in each oscillator row ===================
-    struct OscWaveDisplay : public juce::Component, private juce::Timer
-    {
-        OscWaveDisplay (FMSynthAudioProcessor& p, int index)
-            : proc (p), oscIndex (index)
-        {
-            setInterceptsMouseClicks (false, false);
-            startTimerHz (10);
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            auto b = getLocalBounds().toFloat();
-
-            g.setColour (smoove::ui::Palette::bgDeep);
-            g.fillRoundedRectangle (b, 3.0f);
-            g.setColour (smoove::ui::Palette::borderSubtle);
-            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
-
-            auto inner = b.reduced (4.0f, 5.0f);
-
-            if (inner.getWidth() < 4.0f || inner.getHeight() < 4.0f)
-                return;
-
-            g.setColour (smoove::ui::Palette::borderSubtle.withAlpha (0.45f));
-            g.drawHorizontalLine (juce::roundToInt (inner.getCentreY()),
-                                  inner.getX(), inner.getRight());
-
-            const int waveType = readWaveType();
-            const float pulseWidth = readPulseWidth();
-            const int steps = 90;
-            juce::Path path;
-
-            for (int s = 0; s < steps; ++s)
-            {
-                const float t = (float) s / (float) (steps - 1);
-                const float v = WavePreview::wave (waveType, t * 2.0f, pulseWidth);
-                const float x = inner.getX() + inner.getWidth() * t;
-                const float y = inner.getCentreY() - v * inner.getHeight() * 0.42f;
-
-                if (s == 0)
-                    path.startNewSubPath (x, y);
-                else
-                    path.lineTo (x, y);
-            }
-
-            g.setColour (smoove::ui::Palette::accentTeal);
-            g.strokePath (path, juce::PathStrokeType (1.4f));
-        }
-
-    private:
-        int readWaveType() const
-        {
-            const auto id = "osc" + juce::String (oscIndex + 1) + "_wave";
-
-            if (auto* p = proc.apvts.getRawParameterValue (id))
-                return (int) p->load();
-
-            return 0;
-        }
-
-        float readPulseWidth() const
-        {
-            if (auto* p = proc.apvts.getRawParameterValue ("pulse_width"))
-                return juce::jlimit (0.05f, 0.95f, p->load());
-
-            return 0.5f;
-        }
-
-        void timerCallback() override  { repaint(); }
-
-        FMSynthAudioProcessor& proc;
-        int oscIndex = 0;
-    };
-
     //== Thin parameter read-outs painted as scope/diagram cards ===============
     struct ParamGraph : public juce::Component, private juce::Timer
     {
@@ -742,8 +667,7 @@ private:
     ModuleCard masterCard   { "MASTER LIMITER", "Master Output & Limiter" };
 
     juce::OwnedArray<ParamChoice> oscWave;
-    juce::OwnedArray<OscWaveDisplay> oscWavePreviews;
-    juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel;
+    juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel, oscSub, oscNoise;
     juce::OwnedArray<ParamToggle> oscToggles;
     juce::OwnedArray<ParamKnob>   oscGlobalKnobs;
     juce::OwnedArray<ParamKnob>   fmKnobs;

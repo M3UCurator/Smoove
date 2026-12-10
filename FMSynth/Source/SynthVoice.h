@@ -120,6 +120,8 @@ private:
         std::atomic<float>* oscRatio[3]  { nullptr, nullptr, nullptr };
         std::atomic<float>* oscFine[3]   { nullptr, nullptr, nullptr };
         std::atomic<float>* oscLevel[3]  { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscSub[3]    { nullptr, nullptr, nullptr };
+        std::atomic<float>* oscNoise[3]  { nullptr, nullptr, nullptr };
         std::atomic<float>* oscSync      { nullptr };
         std::atomic<float>* pulseWidth   { nullptr };
         std::atomic<float>* fm21         { nullptr };
@@ -184,6 +186,7 @@ private:
     float driftOffsetCents = 0.0f;
 
     float oscPhase[3][maxUnison] {};
+    float subPhase[3][maxUnison] {};
     float unisonRatio[maxUnison] {};
     float unisonPanL[maxUnison] {};
     float unisonPanR[maxUnison] {};

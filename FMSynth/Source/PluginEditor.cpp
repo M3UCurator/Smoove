@@ -211,13 +211,11 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
         addChoice ("osc" + suffix + "_wave", "WAVE", oscWave, oscCard, true);
 
-        auto* preview = new OscWaveDisplay (processor, i);
-        oscWavePreviews.add (preview);
-        oscCard.addAndMakeVisible (preview);
-
-        addKnob   ("osc" + suffix + "_ratio", "RATIO", oscRatio, oscCard);
-        addKnob   ("osc" + suffix + "_fine", "FINE", oscFine, oscCard);
-        addKnob   ("osc" + suffix + "_level", "LEVEL", oscLevel, oscCard);
+        addKnob   ("osc" + suffix + "_ratio", "RATIO", oscRatio, oscCard, false, true);
+        addKnob   ("osc" + suffix + "_fine", "FINE", oscFine, oscCard, false, true);
+        addKnob   ("osc" + suffix + "_level", "LEVEL", oscLevel, oscCard, false, true);
+        addKnob   ("osc" + suffix + "_sub", "SUB", oscSub, oscCard);
+        addKnob   ("osc" + suffix + "_noise", "NOISE", oscNoise, oscCard);
     }
 
     addToggle ("osc_sync", "SYNC", oscToggles, oscCard);
@@ -649,9 +647,6 @@ void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaste
 {
     refreshPresetBox();
     updateAddModButtonState();
-
-    for (auto* preview : oscWavePreviews)
-        preview->repaint();
 }
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
@@ -1028,14 +1023,14 @@ void FMSynthAudioProcessorEditor::resized()
             oscWave[i]->setBounds (r.removeFromLeft (waveW).reduced (0, 2));
             r.removeFromLeft (4);
 
-            const int previewW = juce::jlimit (30, 48, juce::roundToInt (r.getWidth() * 0.16f));
-            oscWavePreviews[i]->setBounds (r.removeFromLeft (previewW).reduced (0, 2));
-            r.removeFromLeft (4);
-
-            const int knobW = r.getWidth() / 3;
-            oscRatio[i]->setBounds (r.removeFromLeft (knobW).reduced (1, 0));
-            oscFine[i]->setBounds  (r.removeFromLeft (knobW).reduced (1, 0));
-            oscLevel[i]->setBounds (r.reduced (1, 0));
+            // RATIO / FINE / LEVEL stay wide; SUB / NOISE are compact dials.
+            const int bigW   = juce::roundToInt (r.getWidth() * 0.22f);
+            const int smallW = juce::jmax (1, (r.getWidth() - 3 * bigW) / 2);
+            oscRatio[i]->setBounds (r.removeFromLeft (bigW).reduced (1, 0));
+            oscFine[i]->setBounds  (r.removeFromLeft (bigW).reduced (1, 0));
+            oscLevel[i]->setBounds (r.removeFromLeft (bigW).reduced (1, 0));
+            oscSub[i]->setBounds   (r.removeFromLeft (smallW).reduced (1, 0));
+            oscNoise[i]->setBounds (r.reduced (1, 0));
         }
 
         oscToggles[0]->setBounds (footer.removeFromLeft (72).reduced (0, 2));

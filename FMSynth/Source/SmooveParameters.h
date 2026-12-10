@@ -61,6 +61,10 @@ namespace smoove::params
                        makeRange (-50.0f, 50.0f), 0.0f, "ct");
             addFloat  ((prefix + "_level").toRawUTF8(), "Osc " + num + " Level",
                        makeRange (0.0f, 1.0f), i == 0 ? 1.0f : 0.0f);
+            addFloat  ((prefix + "_sub").toRawUTF8(), "Osc " + num + " Sub",
+                       makeRange (0.0f, 1.0f), 0.0f);
+            addFloat  ((prefix + "_noise").toRawUTF8(), "Osc " + num + " Noise",
+                       makeRange (0.0f, 1.0f), 0.0f);
         }
 
         addBool  ("osc_sync", "Osc Sync", false);
