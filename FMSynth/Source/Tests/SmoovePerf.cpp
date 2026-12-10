@@ -13,6 +13,8 @@
 #include "SynthVoice.h"
 
 #if JUCE_WINDOWS
+ #define NOMINMAX
+ #include <Windows.h>
  #include <psapi.h>
  #pragma comment (lib, "psapi.lib")
 #endif
