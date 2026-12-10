@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -231,6 +232,76 @@ namespace
         return f;
     }
 
+    /** Renders a steady tone in blocks and applies a parameter change at
+        0.7 s, so a test can check for a click at that point. */
+    juce::AudioBuffer<float> renderWithChange (
+        smoove::dsp::FxChainParams p, double sampleRate,
+        const std::function<void (smoove::dsp::FxChainParams&)>& change,
+        int& changeSampleOut)
+    {
+        const int numSamples = (int) (1.5 * sampleRate);
+        const int changeAt   = (int) (0.7 * sampleRate);
+        changeSampleOut = changeAt;
+
+        juce::AudioBuffer<float> buffer (2, numSamples);
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const double t = (double) i / sampleRate;
+            const float v = 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)
+                          + 0.20f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * t);
+
+            buffer.setSample (0, i, v);
+            buffer.setSample (1, i, v);
+        }
+
+        smoove::dsp::FxChain chain;
+        chain.prepare (sampleRate, blockSize);
+
+        juce::AudioBuffer<float> block (2, blockSize);
+        bool changed = false;
+
+        for (int start = 0; start < numSamples; start += blockSize)
+        {
+            const int n = juce::jmin (blockSize, numSamples - start);
+
+            if (! changed && start + n > changeAt)
+            {
+                change (p);
+                changeSampleOut = start;
+                changed = true;
+            }
+
+            for (int ch = 0; ch < 2; ++ch)
+                block.copyFrom (ch, 0, buffer, ch, start, n);
+
+            chain.process (block, p, 0.0f);
+
+            for (int ch = 0; ch < 2; ++ch)
+                buffer.copyFrom (ch, start, block, ch, 0, n);
+        }
+
+        return buffer;
+    }
+
+    bool clickFree (const juce::AudioBuffer<float>& b, double sampleRate, int changeSample)
+    {
+        const int window = (int) (0.05 * sampleRate);
+        const int from = juce::jlimit (1, b.getNumSamples() - 1, changeSample - window);
+        const int to   = juce::jlimit (from, b.getNumSamples(), changeSample + window);
+        const auto* data = b.getReadPointer (0);
+        float local = 0.0f;
+
+        // The step that a control jump makes, against the largest normal step
+        // around it (the boundary sample itself excluded).
+        for (int i = from; i < to; ++i)
+            if (i != changeSample)
+                local = juce::jmax (local, std::abs (data[i] - data[i - 1]));
+
+        const float atChange = std::abs (data[changeSample] - data[changeSample - 1]);
+        return atChange <= 1.5f * local + 0.002f;
+    }
+
     struct Field
     {
         const char* name;
@@ -355,8 +426,77 @@ int main (int argc, char** argv)
         }
     }
 
+    //== No clicks while turning the FX controls ============================
+    // Each case starts with the effect off or at a neutral value, then moves
+    // one control while the tone plays. A jump in any mix, width or tone is a
+    // sample step much larger than the steady tone.
+    {
+        const double rate = 44100.0;
+        int changeSample = 0;
+
+        auto base = []
+        {
+            smoove::dsp::FxChainParams p;
+            return p;
+        };
+
+        auto checkCase = [&] (const char* what,
+                              const std::function<void (smoove::dsp::FxChainParams&)>& setup,
+                              const std::function<void (smoove::dsp::FxChainParams&)>& change)
+        {
+            auto p = base();
+            setup (p);
+            const auto buffer = renderWithChange (p, rate, change, changeSample);
+
+            if (! clickFree (buffer, rate, changeSample))
+            {
+                std::printf ("FAIL click at %s: step %.4f at the change\n",
+                             what, (double) std::abs (buffer.getSample (0, changeSample)
+                                                     - buffer.getSample (0, changeSample - 1)));
+                ++failures;
+            }
+        };
+
+        checkCase ("chorus mix",
+            [] (auto& p) { p.chorusVoices = 3; p.chorusMix = 0.0f; },
+            [] (auto& p) { p.chorusMix = 0.5f; });
+
+        checkCase ("chorus voices",
+            [] (auto& p) { p.chorusVoices = 0; p.chorusMix = 0.6f; },
+            [] (auto& p) { p.chorusVoices = 3; });
+
+        checkCase ("delay mix",
+            [] (auto& p) { p.delayBypass = false; p.delaySync = true; p.delayMix = 0.0f; },
+            [] (auto& p) { p.delayMix = 0.5f; });
+
+        checkCase ("delay bypass",
+            [] (auto& p) { p.delayBypass = false; p.delaySync = true; p.delayMix = 0.5f; },
+            [] (auto& p) { p.delayBypass = true; });
+
+        checkCase ("eq bypass",
+            [] (auto& p)
+            {
+                p.eqBypass = true;
+                p.eqLowGain = 6.0f;
+                p.eqHighGain = -6.0f;
+            },
+            [] (auto& p) { p.eqBypass = false; });
+
+        checkCase ("saturation drive",
+            [] (auto& p) { p.satType = 1; p.satDrive = 0.0f; },
+            [] (auto& p) { p.satDrive = 0.6f; });
+
+        checkCase ("master width",
+            [] (auto& p) { p.masterWidth = 1.0f; },
+            [] (auto& p) { p.masterWidth = 2.0f; });
+
+        checkCase ("master tone",
+            [] (auto& p) { p.masterTone = 0.0f; },
+            [] (auto& p) { p.masterTone = 1.0f; });
+    }
+
     if (failures == 0)
-        std::printf ("All FX golden checks passed at 44.1, 48 and 96 kHz.\n");
+        std::printf ("All FX golden and click checks passed at 44.1, 48 and 96 kHz.\n");
 
     return failures == 0 ? 0 : 1;
 }

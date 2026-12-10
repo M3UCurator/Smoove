@@ -70,6 +70,7 @@ target_sources(FMSynth
         Source/FxParameters.h
         Source/SynthPresets.h
         Source/SmooveTempoSync.h
+        Source/SmooveAutoGain.h
         Source/SmooveLfo.h
         Source/SmooveModMatrix.h
         Source/ModMatrixCard.h
@@ -103,6 +104,19 @@ target_link_libraries(FMSynth
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+#== Logo asset ==============================================================
+# Embed the logo when the PNG is present, so the plug-in needs no external file.
+# Without it the editor draws a text fallback.
+set(SMOOVE_LOGO_FILE "${CMAKE_CURRENT_SOURCE_DIR}/Source/Assets/smoove-logo.png")
+
+if(EXISTS "${SMOOVE_LOGO_FILE}")
+    juce_add_binary_data(FMSynthBinaryData SOURCES "${SMOOVE_LOGO_FILE}")
+    target_link_libraries(FMSynth PRIVATE FMSynthBinaryData)
+    target_compile_definitions(FMSynth PRIVATE SMOOVE_HAS_LOGO=1)
+else()
+    target_compile_definitions(FMSynth PRIVATE SMOOVE_HAS_LOGO=0)
+endif()
 
 #== Offline DSP regression tests =============================================
 # A tiny console runner over the voice DSP and the shared value formatter,

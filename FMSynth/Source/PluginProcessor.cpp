@@ -42,6 +42,7 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     synthBuffer.setSize (2, juce::jmax (samplesPerBlock, 1024), false, true, false);
 
     fxChain.prepare (sampleRate, samplesPerBlock);
+    autoGain.prepare (sampleRate);
 
     mergedMidi.clear();
     keyboardState.reset();
@@ -61,6 +62,7 @@ void FMSynthAudioProcessor::reset()
     synth.allNotesOff (0, false);
 
     fxChain.reset();
+    autoGain.reset();
     synthBuffer.clear();
     mergedMidi.clear();
     keyboardState.reset();
@@ -239,25 +241,9 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     //== Auto-gain staging ====================================================
     // Keep the master output below a safe ceiling when voices and FX stack up.
-    // A slow one-pole smoother avoids zipper noise on the gain.
-    if (*apvts.getRawParameterValue ("auto_gain") > 0.5f)
-    {
-        const float blockPeak = juce::jmax (peakL, peakR);
-        const float target = 0.9f;
-        const float desired = (blockPeak > target && blockPeak > 1.0e-6f)
-                                  ? (target / blockPeak) : 1.0f;
-        autoGainSmoothed = autoGainSmoothed * 0.95f + desired * 0.05f;
-
-        if (autoGainSmoothed < 0.999f)
-            for (int ch = 0; ch < 2; ++ch)
-                if (auto* data = synthBuffer.getWritePointer (ch))
-                    for (int i = 0; i < numSamples; ++i)
-                        data[i] *= autoGainSmoothed;
-    }
-    else
-    {
-        autoGainSmoothed = 1.0f;
-    }
+    // The gain ramps per sample: a gain step once per block is a click.
+    const bool autoGainOn = *apvts.getRawParameterValue ("auto_gain") > 0.5f;
+    autoGain.process (synthBuffer, juce::jmax (peakL, peakR), autoGainOn);
 
     for (int ch = 0; ch < juce::jmin (numChannels, 2); ++ch)
         buffer.copyFrom (ch, 0, synthBuffer, ch, 0, numSamples);

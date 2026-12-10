@@ -479,6 +479,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     browseCard.addAndMakeVisible (presetList);
 
     //== Display / wheels / keyboard =========================================
+    content.addAndMakeVisible (logo);
     content.addAndMakeVisible (wavePreview);
     content.addAndMakeVisible (peakMeter);
     content.addAndMakeVisible (tempoReadout);
@@ -895,30 +896,6 @@ void FMSynthAudioProcessorEditor::paintHeaderArea (juce::Graphics& g)
         g.fillRoundedRectangle (headerArea.toFloat(), 6.0f);
         g.setColour (smoove::ui::Palette::borderSubtle);
         g.drawRoundedRectangle (headerArea.toFloat().reduced (0.5f), 6.0f, 1.0f);
-
-        // Header type follows the header height so free window resizing stays legible.
-        const float headerH   = (float) headerArea.getHeight();
-        const float titleSize = juce::jlimit (11.0f, 22.0f, headerH * 0.42f);
-        const float barWidth  = juce::jlimit (2.5f, 4.0f, headerH * 0.08f);
-        const float textInset = barWidth + 7.0f;
-
-        const auto titleRect = titleArea.withTrimmedLeft (juce::roundToInt (textInset));
-
-        g.setColour (smoove::ui::Palette::accentTeal);
-        g.fillRoundedRectangle ((float) titleArea.getX() + 6.0f, (float) titleArea.getY() + 4.0f,
-                                barWidth, (float) titleArea.getHeight() - 8.0f, barWidth * 0.5f);
-
-        g.setColour (smoove::ui::Palette::textPrimary);
-        g.setFont (juce::Font (juce::FontOptions (titleSize, juce::Font::bold)));
-        g.drawText ("SMOOVE", titleRect, juce::Justification::centredLeft, false);
-
-        g.setColour (smoove::ui::Palette::textMuted);
-        g.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 10.5f, titleSize * 0.44f),
-                                                    juce::Font::bold)));
-        g.drawText ("FM / SUBTRACTIVE · 3 OSC · 16 V",
-                    titleRect.translated (0, juce::roundToInt (titleSize * 0.85f)),
-                    juce::Justification::centredLeft, false);
-
     }
 }
 
@@ -952,6 +929,7 @@ void FMSynthAudioProcessorEditor::resized()
         auto top = wb.topBar;
 
         titleArea = top.removeFromLeft (juce::jmax (170, juce::roundToInt (top.getWidth() * 0.16f)));
+        logo.setBounds (titleArea);
         top.removeFromLeft (6);
 
         const int presetW = juce::jlimit (110, 220, juce::roundToInt (top.getWidth() * 0.18f));

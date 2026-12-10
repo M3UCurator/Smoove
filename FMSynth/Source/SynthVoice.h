@@ -163,6 +163,8 @@ private:
     void randomiseOscPhases();
     void updateEnvelopeParameters();
     void computeGlideCoefficient();
+    void configureActiveFilter (float resonance);
+    void primeSmoothers();
 
     Params params;
 
@@ -200,9 +202,29 @@ private:
     smoove::dsp::Biquad notchL, notchR;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combL { 9600 };
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> combR { 9600 };
-    int lastFilterType = -1;
+
+    // Filter type is switched behind a short fade, because the two filters
+    // never agree on the sample value at the join. A hard switch pops.
+    int  activeFilterType  = -1;
+    int  pendingFilterType = -1;
+    bool filterSwitchPending = false;
 
     juce::SmoothedValue<float> cutoffSmoothed;
+
+    // Every control that scales or shapes the signal is smoothed per sample.
+    // A step in any of them is a click.
+    juce::SmoothedValue<float> oscLevelSmoothed[3];
+    juce::SmoothedValue<float> oscSubSmoothed[3];
+    juce::SmoothedValue<float> noiseSmoothed;
+    juce::SmoothedValue<float> pulseWidthSmoothed;
+    juce::SmoothedValue<float> driveGainSmoothed;
+    juce::SmoothedValue<float> driveAmountSmoothed;
+    juce::SmoothedValue<float> ampLevelModSmoothed;
+    juce::SmoothedValue<float> fmIndexSmoothed[3];
+    juce::SmoothedValue<float> unisonNormSmoothed;
+    juce::SmoothedValue<float> unisonVoiceGainSmoothed[maxUnison];
+    juce::SmoothedValue<float> combDelaySmoothed;
+    juce::SmoothedValue<float> filterTypeGainSmoothed;
 
     // Host-synced LFO and the 4-row modulation matrix (both audio-thread only).
     smoove::dsp::Lfo lfo;

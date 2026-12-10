@@ -5,6 +5,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "PresetManager.h"
+#include "SmooveAutoGain.h"
 #include "SmooveEq.h"
 #include "SmooveFxChain.h"
 #include "SynthVoice.h"
@@ -94,13 +95,13 @@ private:
 
     //== Post-synth FX ========================================================
     smoove::dsp::FxChain fxChain;
+    smoove::dsp::AutoGain autoGain;
 
     //== Smart disable and host program changes ==============================
     std::atomic<bool> idle { false };
     std::atomic<int>  pendingProgramChange { -1 };
     juce::int64       silentSamples = 0;
 
-    float autoGainSmoothed = 1.0f;
 
     //== Metering / UI message injection ======================================
     std::atomic<float> peakLevel[2];

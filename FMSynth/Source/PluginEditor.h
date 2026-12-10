@@ -14,6 +14,10 @@
 #include "SmooveLookAndFeel.h"
 #include "ModMatrixCard.h"
 
+#if defined(SMOOVE_HAS_LOGO) && SMOOVE_HAS_LOGO
+ #include "BinaryData.h"
+#endif
+
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
                                     private juce::ListBoxModel,
@@ -201,6 +205,90 @@ private:
 
         juce::ToggleButton button;
         juce::AudioProcessorValueTreeState::ButtonAttachment attachment;
+    };
+
+    //== Logo lock-up, kept at its own aspect ratio ===========================
+    struct LogoComponent : public juce::Component
+    {
+        LogoComponent()
+        {
+            setInterceptsMouseClicks (false, false);
+            logoImage.setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (logoImage);
+
+           #if defined(SMOOVE_HAS_LOGO) && SMOOVE_HAS_LOGO
+            image = juce::ImageFileFormat::loadFrom (BinaryData::smoovelogo_png,
+                                                     (size_t) BinaryData::smoovelogo_pngSize);
+
+            if (image.isValid())
+                logoImage.setImage (image, juce::RectanglePlacement::stretchToFit);
+           #endif
+        }
+
+        void resized() override
+        {
+            if (! image.isValid())
+                return;
+
+            // A flex container with one centred item whose size follows the
+            // image aspect ratio. The item is fitted inside the available
+            // space, so the logo never stretches when the window is resized.
+            const float aspect = (float) image.getWidth() / (float) image.getHeight();
+            const auto area = getLocalBounds().toFloat();
+
+            float itemW = area.getWidth();
+            float itemH = aspect > 0.0f ? itemW / aspect : area.getHeight();
+
+            if (itemH > area.getHeight())
+            {
+                itemH = area.getHeight();
+                itemW = itemH * aspect;
+            }
+
+            juce::FlexBox flex;
+            flex.flexDirection = juce::FlexBox::Direction::row;
+            flex.justifyContent = juce::FlexBox::JustifyContent::center;
+            flex.alignItems = juce::FlexBox::AlignItems::center;
+            flex.items.add (juce::FlexItem (logoImage)
+                                .withWidth (juce::jmax (1.0f, itemW))
+                                .withHeight (juce::jmax (1.0f, itemH)));
+            flex.performLayout (area);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            if (image.isValid())
+                return;
+
+            // Fallback wordmark when the logo file is not part of the build.
+            auto r = getLocalBounds();
+
+            if (r.isEmpty())
+                return;
+
+            const float h = (float) r.getHeight();
+            const float titleSize = juce::jlimit (11.0f, 22.0f, h * 0.42f);
+            const float barWidth = juce::jlimit (2.5f, 4.0f, h * 0.08f);
+            const auto textRect = r.withTrimmedLeft (juce::roundToInt (barWidth + 7.0f));
+
+            g.setColour (smoove::ui::Palette::accentTeal);
+            g.fillRoundedRectangle ((float) r.getX() + 6.0f, (float) r.getY() + 4.0f,
+                                    barWidth, h - 8.0f, barWidth * 0.5f);
+
+            g.setColour (smoove::ui::Palette::textPrimary);
+            g.setFont (juce::Font (juce::FontOptions (titleSize, juce::Font::bold)));
+            g.drawText ("SMOOVE", textRect, juce::Justification::centredLeft, false);
+
+            g.setColour (smoove::ui::Palette::textMuted);
+            g.setFont (juce::Font (juce::FontOptions (juce::jlimit (7.0f, 10.5f, titleSize * 0.44f),
+                                                        juce::Font::bold)));
+            g.drawText ("FM / SUBTRACTIVE · 3 OSC · 16 V",
+                        textRect.translated (0, juce::roundToInt (titleSize * 0.85f)),
+                        juce::Justification::centredLeft, false);
+        }
+
+        juce::Image image;
+        juce::ImageComponent logoImage;
     };
 
     struct PitchWheel : public juce::Slider
@@ -706,6 +794,7 @@ private:
     juce::TextButton addModButton { "+" };
     juce::ComboBox uiScaleBox;
 
+    LogoComponent logo;
     WavePreview wavePreview { processor };
     PeakMeter   peakMeter   { processor };
     TempoReadout tempoReadout { processor };

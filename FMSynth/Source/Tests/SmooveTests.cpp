@@ -4,9 +4,11 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <initializer_list>
 #include <vector>
 
 #include "PresetManager.h"
+#include "SmooveAutoGain.h"
 #include "SmooveEq.h"
 #include "SmooveFormat.h"
 #include "SmooveParameters.h"
@@ -125,6 +127,94 @@ namespace
         synth.renderNextBlock (buffer, midi, 0, numSamples);
 
         return buffer;
+    }
+
+    /** Renders a held note in small blocks and applies a parameter change
+        partway through, so a test can listen for a click at that point. */
+    juce::AudioBuffer<float> renderNoteChange (
+        double sampleRate, int midiNote, double seconds, int blockSize,
+        double changeSeconds,
+        const std::function<void (juce::AudioProcessorValueTreeState&)>& setup,
+        const std::function<void (juce::AudioProcessorValueTreeState&)>& change,
+        int* changeSampleOut = nullptr)
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        setParameter (apvts, "a4_tuning", 441.0f);
+        setParameter (apvts, "unison_detune", 0.0f);
+        setParameter (apvts, "filter_cutoff", 20000.0f);
+        setParameter (apvts, "amp_attack", 0.001f);
+        setParameter (apvts, "amp_sustain", 1.0f);
+        setParameter (apvts, "vel_sens", 0.0f);
+
+        if (setup)
+            setup (apvts);
+
+        auto* voice = new SynthVoice();
+        voice->cacheParameters (apvts);
+        voice->prepare (sampleRate);
+
+        juce::Synthesiser synth;
+        synth.addVoice (voice);
+        synth.addSound (new SynthSound());
+        synth.setCurrentPlaybackSampleRate (sampleRate);
+        synth.noteOn (1, midiNote, 1.0f);
+
+        const int numSamples = (int) (sampleRate * seconds);
+        const int changeAt   = (int) (sampleRate * changeSeconds);
+
+        juce::AudioBuffer<float> buffer (2, numSamples);
+        buffer.clear();
+        juce::AudioBuffer<float> block (2, blockSize);
+        juce::MidiBuffer midi;
+        bool changed = false;
+
+        for (int start = 0; start < numSamples; start += blockSize)
+        {
+            const int n = juce::jmin (blockSize, numSamples - start);
+
+            if (! changed && start + n > changeAt)
+            {
+                change (apvts);
+
+                if (changeSampleOut != nullptr)
+                    *changeSampleOut = start;
+
+                changed = true;
+            }
+
+            block.clear();
+            synth.renderNextBlock (block, midi, 0, n);
+
+            for (int ch = 0; ch < 2; ++ch)
+                buffer.copyFrom (ch, start, block, ch, 0, n);
+        }
+
+        return buffer;
+    }
+
+    /** True when the sample at the change has no step much larger than the
+        steady waveform around it. A parameter jump gives one; a ramp does
+        not. */
+    bool clickFreeChange (const juce::AudioBuffer<float>& buffer, double sampleRate,
+                          int changeSample)
+    {
+        const int window = (int) (sampleRate * 0.02);
+        const int from = juce::jlimit (1, buffer.getNumSamples() - 1, changeSample - window);
+        const int to   = juce::jlimit (from, buffer.getNumSamples(), changeSample + window);
+        const auto* data = buffer.getReadPointer (0);
+        float local = 0.0f;
+
+        // A click is a spike of one or two samples, and its tail must not
+        // count as the reference slope.
+        for (int i = from; i < to; ++i)
+            if (std::abs (i - changeSample) > 2)
+                local = juce::jmax (local, std::abs (data[i] - data[i - 1]));
+
+        const float atChange = std::abs (data[changeSample] - data[changeSample - 1]);
+        return atChange <= 1.5f * local + 0.002f;
     }
 
     /** Estimates the frequency from rising zero crossings, so the test hears
@@ -542,58 +632,288 @@ int main()
            "10% pulse width gives a negative square");
 
     //== SUB and NOISE ========================================================
-    // A4 = 441 Hz, so one octave down is 220.5 Hz. Both dials at 0% must add
-    // nothing; at 100% SUB adds the octave-down tone and NOISE adds broadband
-    // energy far from the note.
-    auto subNoiseBuffer = [] (float subLevel, float noiseLevel)
+    // A4 = 441 Hz. Each oscillator is put at ratio 1.0 and played alone, so
+    // every SUB must add a 220.5 Hz tone one octave down and every NOISE must
+    // add broadband energy. At 0% both dials must add nothing.
+    auto subNoiseBuffer = [] (int osc, float subLevel, float noiseLevel, bool sync = false)
     {
-        return renderNote (44100.0, 69, 1.0, [subLevel, noiseLevel] (auto& a)
+        return renderNote (44100.0, 69, 1.0, [osc, subLevel, noiseLevel, sync] (auto& a)
         {
-            setParameter (a, "osc1_wave", 0.0f);
-            setParameter (a, "osc1_level", 1.0f);
-            setParameter (a, "osc1_sub", subLevel);
-            setParameter (a, "osc1_noise", noiseLevel);
-            setParameter (a, "osc2_level", 0.0f);
-            setParameter (a, "osc3_level", 0.0f);
+            for (int i = 1; i <= 3; ++i)
+            {
+                const auto id = juce::String ("osc") + juce::String (i);
+                setParameter (a, (id + "_level").toRawUTF8(), i == osc ? 1.0f : 0.0f);
+                setParameter (a, (id + "_sub").toRawUTF8(), 0.0f);
+                setParameter (a, (id + "_noise").toRawUTF8(), 0.0f);
+            }
+
+            const auto id = juce::String ("osc") + juce::String (osc);
+            setParameter (a, (id + "_wave").toRawUTF8(), 0.0f);
+            setParameter (a, (id + "_ratio").toRawUTF8(), 1.0f);
+            setParameter (a, (id + "_sub").toRawUTF8(), subLevel);
+            setParameter (a, (id + "_noise").toRawUTF8(), noiseLevel);
+            setParameter (a, "osc_sync", sync ? 1.0f : 0.0f);
         });
     };
 
-    const auto subOff = subNoiseBuffer (0.0f, 0.0f);
-    const auto subOn  = subNoiseBuffer (1.0f, 0.0f);
-    const double subOffTone = toneAmplitude (subOff, 44100.0, 220.5, 0.05, 0.95);
-    const double subOnTone  = toneAmplitude (subOn,  44100.0, 220.5, 0.05, 0.95);
-    check (subOffTone < 0.02, "sub at 0% adds no octave-down tone");
-    check (subOnTone > 0.3, "sub adds a tone one octave down");
-    check (subOnTone > subOffTone * 10.0, "sub tone is clearly above the 0% case");
+    double osc1SubOnTone = 0.0;
+
+    for (int osc = 1; osc <= 3; ++osc)
+    {
+        const auto name = juce::String ("osc ") + juce::String (osc);
+
+        const auto off     = subNoiseBuffer (osc, 0.0f, 0.0f);
+        const auto subOn   = subNoiseBuffer (osc, 1.0f, 0.0f);
+        const auto noiseOn = subNoiseBuffer (osc, 0.0f, 1.0f);
+
+        const double subOffTone = toneAmplitude (off, 44100.0, 220.5, 0.05, 0.95);
+        const double subOnTone  = toneAmplitude (subOn,  44100.0, 220.5, 0.05, 0.95);
+        check (subOffTone < 0.02, (name + " SUB at 0% adds no octave-down tone").toRawUTF8());
+        check (subOnTone > 0.3, (name + " SUB adds a tone one octave down").toRawUTF8());
+        check (subOnTone > subOffTone * 10.0, (name + " SUB is clearly above the 0% case").toRawUTF8());
+
+        if (osc == 1)
+            osc1SubOnTone = subOnTone;
+
+        const double noiseOffHigh = highBandEnergy (off, 44100.0, 0.05, 0.95);
+        const double noiseOnHigh  = highBandEnergy (noiseOn,  44100.0, 0.05, 0.95);
+        const double noiseOffBand = toneBandPower (off, 44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
+        const double noiseOnBand  = toneBandPower (noiseOn,  44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
+        const double noiseLow     = toneAmplitude (noiseOn, 44100.0, 220.5, 0.05, 0.95);
+        check (noiseOffHigh < 0.08, (name + " NOISE at 0% adds no high-band energy").toRawUTF8());
+        check (noiseOnHigh > 0.3, (name + " NOISE raises the high band").toRawUTF8());
+        check (noiseOnHigh > noiseOffHigh * 5.0, (name + " NOISE high band is clearly above 0%").toRawUTF8());
+        check (noiseOffBand < 2.0e-5, (name + " NOISE at 0% is silent across the spectrum").toRawUTF8());
+        check (noiseOnBand > 1.0e-4, (name + " NOISE fills many bands far above the note").toRawUTF8());
+        check (noiseLow < 0.05, (name + " NOISE alone adds no octave-down tone").toRawUTF8());
+    }
 
     // SYNC must not pull the sub up to the master pitch. Resetting the sub
     // phase at every master cycle would move the tone from 220.5 Hz to 441 Hz.
-    const auto syncSub = renderNote (44100.0, 69, 1.0, [] (auto& a)
-    {
-        setParameter (a, "osc1_wave", 0.0f);
-        setParameter (a, "osc1_level", 1.0f);
-        setParameter (a, "osc1_sub", 1.0f);
-        setParameter (a, "osc2_level", 0.0f);
-        setParameter (a, "osc3_level", 0.0f);
-        setParameter (a, "osc_sync", 1.0f);
-    });
+    const auto syncSub = subNoiseBuffer (1, 1.0f, 0.0f, true);
     const double syncSubTone = toneAmplitude (syncSub, 44100.0, 220.5, 0.05, 0.95);
     check (syncSubTone > 0.3, "sync keeps the sub one octave down");
-    check (near (syncSubTone, subOnTone, 0.1), "sync does not move the sub pitch");
+    check (near (syncSubTone, osc1SubOnTone, 0.1), "sync does not move the sub pitch");
 
-    const auto noiseOff = subNoiseBuffer (0.0f, 0.0f);
-    const auto noiseOn  = subNoiseBuffer (0.0f, 1.0f);
-    const double noiseOffHigh = highBandEnergy (noiseOff, 44100.0, 0.05, 0.95);
-    const double noiseOnHigh  = highBandEnergy (noiseOn,  44100.0, 0.05, 0.95);
-    const double noiseOffBand = toneBandPower (noiseOff, 44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
-    const double noiseOnBand  = toneBandPower (noiseOn,  44100.0, 0.05, 0.95, 1000.0, 10000.0, 20);
-    const double noiseLow     = toneAmplitude (noiseOn, 44100.0, 220.5, 0.05, 0.95);
-    check (noiseOffHigh < 0.08, "noise at 0% adds no high-band energy");
-    check (noiseOnHigh > 0.3, "noise raises the high band");
-    check (noiseOnHigh > noiseOffHigh * 5.0, "noise high band is clearly above 0%");
-    check (noiseOffBand < 2.0e-5, "noise at 0% is silent across the spectrum");
-    check (noiseOnBand > 1.0e-4, "noise fills many bands far above the note");
-    check (noiseLow < 0.05, "noise alone adds no octave-down tone");
+    //== No clicks while turning the controls ================================
+    // Each change below is a step in the old code and a ramp in the new one.
+    // The check compares the sample step at the change with the steady signal
+    // on both sides of it.
+    {
+        const int blockSize = 64;
+
+        // Runs the same change at several times. A hard jump can happen to
+        // land near a zero crossing and hide; four or five times catch it.
+        auto allClickFree = [blockSize] (
+            int midiNote,
+            const std::function<void (juce::AudioProcessorValueTreeState&)>& setup,
+            const std::function<void (juce::AudioProcessorValueTreeState&)>& change,
+            std::initializer_list<double> times)
+        {
+            for (const double t : times)
+            {
+                int changeSample = 0;
+                const auto buffer = renderNoteChange (44100.0, midiNote, 1.0, blockSize, t,
+                                                      setup, change, &changeSample);
+
+                if (! clickFreeChange (buffer, 44100.0, changeSample))
+                    return false;
+            }
+
+            return true;
+        };
+
+        int levelSample = 0;
+        auto levelClick = renderNoteChange (44100.0, 69, 1.0, blockSize, 0.5,
+            [] (auto& a) { setParameter (a, "osc1_wave", 0.0f); },
+            [] (auto& a) { setParameter (a, "osc1_level", 0.0f); }, &levelSample);
+        check (clickFreeChange (levelClick, 44100.0, levelSample),
+               "oscillator level change is click-free");
+
+        int subSample = 0;
+        auto subClick = renderNoteChange (44100.0, 69, 1.0, blockSize, 0.5,
+            [] (auto& a) { setParameter (a, "osc1_wave", 0.0f); },
+            [] (auto& a) { setParameter (a, "osc1_sub", 1.0f); }, &subSample);
+        check (clickFreeChange (subClick, 44100.0, subSample),
+               "sub level change is click-free");
+
+        // A low note has a small steady slope, so a hard jump stands out even
+        // when the new setting makes the waveform steeper.
+        const int lowNote = 33;   // A1, about 55 Hz
+
+        check (allClickFree (lowNote,
+            [] (auto& a)
+            {
+                setParameter (a, "osc1_wave", 0.0f);
+                setParameter (a, "unison_spread", 0.0f);
+            },
+            [] (auto& a) { setParameter (a, "unison_voices", 8.0f); },
+            { 0.500, 0.503, 0.506, 0.509, 0.512, 0.515, 0.518 }),
+            "unison count change is click-free");
+
+        check (allClickFree (lowNote,
+            [] (auto& a)
+            {
+                setParameter (a, "osc1_wave", 0.0f);
+                setParameter (a, "osc2_wave", 0.0f);
+                setParameter (a, "osc2_ratio", 1.0f);
+            },
+            [] (auto& a) { setParameter (a, "fm_2to1", 0.25f); },
+            { 0.500, 0.503, 0.506, 0.509, 0.512, 0.515, 0.518 }),
+            "FM depth change is click-free");
+
+        check (allClickFree (69,
+            [] (auto& a) { setParameter (a, "osc1_wave", 0.0f); },
+            [] (auto& a) { setParameter (a, "filter_type", 3.0f); },
+            { 0.500, 0.503, 0.506 }),
+            "filter type change is click-free");
+
+        check (allClickFree (69,
+            [] (auto& a)
+            {
+                setParameter (a, "osc1_wave", 0.0f);
+                setParameter (a, "filter_cutoff", 800.0f);
+            },
+            [] (auto& a) { setParameter (a, "filter_type", 5.0f); },
+            { 0.500, 0.503, 0.506, 0.509 }),
+            "entering the comb filter is click-free");
+
+        // The checks above must not pass just because the voice went quiet.
+        check (rmsBetween (levelClick, 44100.0, 0.02, 0.45) > 0.1,
+               "level test is audible before the change");
+        check (rmsBetween (subClick, 44100.0, 0.02, 0.45) > 0.1,
+               "sub test is audible before the change");
+    }
+
+    //== Auto-gain ramp ======================================================
+    {
+        smoove::dsp::AutoGain autoGain;
+        autoGain.prepare (44100.0);
+
+        check (near (autoGain.getGain(), 1.0, 1.0e-6), "auto gain starts at unity");
+
+        juce::AudioBuffer<float> one (2, 1);
+        one.clear();
+        one.setSample (0, 0, 1.5f);
+        one.setSample (1, 0, 1.5f);
+
+        // One loud sample may move the gain only a little. A gain that steps
+        // once per block jumps by 5% here, which is an audible click.
+        autoGain.process (one, 1.5f, true);
+        check (autoGain.getGain() < 0.9999f && autoGain.getGain() > 0.999f,
+               "auto gain ramps at sample rate");
+
+        // It still reaches the safe gain for a loud signal.
+        for (int i = 0; i < 22050; ++i)
+        {
+            one.setSample (0, 0, 1.5f);
+            one.setSample (1, 0, 1.5f);
+            autoGain.process (one, 1.5f, true);
+        }
+
+        check (near (autoGain.getGain(), 0.9 / 1.5, 0.01), "auto gain reaches the safe gain");
+
+        // Switching it off must fade back, not jump.
+        const float beforeOff = autoGain.getGain();
+        autoGain.process (one, 1.5f, false);
+        check (autoGain.getGain() < beforeOff + 0.01f, "auto gain fades back when switched off");
+    }
+
+    {
+        // A loud held tone through small blocks: the joins must stay as smooth
+        // as the waveform itself.
+        smoove::dsp::AutoGain autoGain;
+        autoGain.prepare (44100.0);
+
+        const int blockSize = 64;
+        const int numSamples = 44100;
+
+        juce::AudioBuffer<float> tone (2, numSamples);
+        juce::AudioBuffer<float> processed (2, numSamples);
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const double t = (double) i / 44100.0;
+            const float v = 1.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * t);
+
+            tone.setSample (0, i, v);
+            tone.setSample (1, i, v);
+        }
+
+        juce::AudioBuffer<float> block (2, blockSize);
+
+        for (int start = 0; start < numSamples; start += blockSize)
+        {
+            const int n = juce::jmin (blockSize, numSamples - start);
+            float peak = 0.0f;
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                block.copyFrom (ch, 0, tone, ch, start, n);
+
+                for (int i = 0; i < n; ++i)
+                    peak = juce::jmax (peak, std::abs (block.getSample (ch, i)));
+            }
+
+            autoGain.process (block, peak, true);
+
+            for (int ch = 0; ch < 2; ++ch)
+                processed.copyFrom (ch, start, block, ch, 0, n);
+        }
+
+        float joinStep = 0.0f;
+        float steadyStep = 0.0f;
+
+        for (int i = 1; i < numSamples; ++i)
+        {
+            const float step = std::abs (processed.getSample (0, i) - processed.getSample (0, i - 1));
+
+            if (i % blockSize == 0)
+                joinStep = juce::jmax (joinStep, step);
+            else
+                steadyStep = juce::jmax (steadyStep, step);
+        }
+
+        check (joinStep <= 1.2f * steadyStep + 0.002f,
+               "auto gain keeps the block joins smooth");
+    }
+
+    //== Heavy modulation stays finite and audible ==========================
+    {
+        const auto buffer = renderNoteChange (44100.0, 57, 1.5, 64, 0.4,
+            [] (auto& a)
+            {
+                setParameter (a, "osc1_wave", 2.0f);
+                setParameter (a, "osc2_level", 0.4f);
+                setParameter (a, "osc3_level", 0.3f);
+                setParameter (a, "osc1_sub", 0.3f);
+                setParameter (a, "osc2_noise", 0.1f);
+                setParameter (a, "fm_2to1", 0.5f);
+                setParameter (a, "unison_voices", 3.0f);
+                setParameter (a, "unison_detune", 12.0f);
+                setParameter (a, "filter_type", 1.0f);
+                setParameter (a, "filter_cutoff", 1200.0f);
+                setParameter (a, "filter_env_amt", 0.8f);
+                setParameter (a, "lfo_filter_amt", 0.5f);
+                setParameter (a, "modSrc1", 0.0f);
+                setParameter (a, "modDest1", 1.0f);
+                setParameter (a, "modDepth1", 0.6f);
+                setParameter (a, "modSrc2", 1.0f);
+                setParameter (a, "modDest2", 5.0f);
+                setParameter (a, "modDepth2", 0.2f);
+            },
+            [] (auto& a)
+            {
+                setParameter (a, "filter_type", 4.0f);
+                setParameter (a, "filter_cutoff", 3000.0f);
+                setParameter (a, "unison_voices", 7.0f);
+                setParameter (a, "osc1_sub", 0.9f);
+                setParameter (a, "osc3_noise", 0.5f);
+            });
+
+        check (finiteAndBounded (buffer, 4.0f), "heavy modulation stays finite and bounded");
+        check (rmsBetween (buffer, 44100.0, 0.1, 1.4) > 0.05, "heavy modulation stays audible");
+    }
 
     //== Per-voice analog drift ===============================================
     // A held A4 must stay in tune, but its pitch must move a little over time.

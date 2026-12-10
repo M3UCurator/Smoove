@@ -95,6 +95,16 @@ namespace smoove::dsp
             delayFeedbackSmoothed.reset (sampleRate, 0.02);
             delayTimeSmoothed.reset (sampleRate, 0.05);
 
+            // Every mix, width and tone control is smoothed, so a knob move or
+            // a bypass switch can never step the signal.
+            chorusMixSmoothed.reset (sampleRate, 0.02);
+            chorusFeedbackSmoothed.reset (sampleRate, 0.02);
+            eqMixSmoothed.reset (sampleRate, 0.02);
+            delayWidthSmoothed.reset (sampleRate, 0.02);
+            masterToneSmoothed.reset (sampleRate, 0.02);
+            masterWidthSmoothed.reset (sampleRate, 0.02);
+            clipMixSmoothed.reset (sampleRate, 0.02);
+
             primed = false;
         }
 
@@ -150,18 +160,21 @@ namespace smoove::dsp
                 const float mix    = juce::jlimit (0.0f, 1.0f, p.chorusMix + fxMixMod);
                 const int voicesIndex = juce::jlimit (0, 3, p.chorusVoices);
                 const int voices = (voicesIndex == 0) ? 0 : (voicesIndex + 1);
+                const int renderVoices = juce::jmax (1, voices);
                 const float spread = p.chorusSpread;
-                const float feedback = juce::jlimit (0.0f, 0.35f, p.chorusFeedback);
                 const float lowCut = p.chorusLowCut;
 
-                if (voices > 0 && mix > 0.0001f)
+                chorusMixSmoothed.setTargetValue (voices > 0 ? mix : 0.0f);
+                chorusFeedbackSmoothed.setTargetValue (juce::jlimit (0.0f, 0.35f, p.chorusFeedback));
+
+                if (voices > 0 || chorusMixSmoothed.isSmoothing())
                 {
                     chorusHpCoeff = 1.0f
                         - std::exp (-juce::MathConstants<float>::twoPi * lowCut / (float) sr);
 
                     const float centreSamples = 0.012f * (float) sr;
                     const float depthSamples  = depth * 0.0045f * (float) sr;
-                    const float norm = 1.0f / (float) voices;
+                    const float norm = 1.0f / (float) renderVoices;
                     const float phaseInc = rate / (float) sr;
 
                     for (int i = 0; i < numSamples; ++i)
@@ -170,11 +183,14 @@ namespace smoove::dsp
                         if (chorusPhase >= 1.0f)
                             chorusPhase -= 1.0f;
 
+                        const float chMix = chorusMixSmoothed.getNextValue();
+                        const float fb    = chorusFeedbackSmoothed.getNextValue();
+
                         float wetL = 0.0f, wetR = 0.0f;
 
-                        for (int v = 0; v < voices; ++v)
+                        for (int v = 0; v < renderVoices; ++v)
                         {
-                            const float phase  = chorusPhase + (float) v / (float) voices;
+                            const float phase  = chorusPhase + (float) v / (float) renderVoices;
                             const float angleL = juce::MathConstants<float>::twoPi * phase;
                             const float angleR = angleL + spread * juce::MathConstants<float>::halfPi;
 
@@ -203,14 +219,14 @@ namespace smoove::dsp
                         wetL -= chorusHpState[0];
                         wetR -= chorusHpState[1];
 
-                        for (int v = 0; v < voices; ++v)
+                        for (int v = 0; v < renderVoices; ++v)
                         {
-                            chorusVoices[v].left.pushSample (0, left[i] + std::tanh (wetL * feedback));
-                            chorusVoices[v].right.pushSample (1, right[i] + std::tanh (wetR * feedback));
+                            chorusVoices[v].left.pushSample (0, left[i] + std::tanh (wetL * fb));
+                            chorusVoices[v].right.pushSample (1, right[i] + std::tanh (wetR * fb));
                         }
 
-                        left[i]  += (wetL - left[i])  * mix;
-                        right[i] += (wetR - right[i]) * mix;
+                        left[i]  += (wetL - left[i])  * chMix;
+                        right[i] += (wetR - right[i]) * chMix;
                     }
                 }
             }
@@ -222,7 +238,6 @@ namespace smoove::dsp
                 const float feedback = p.delayFeedback;
                 const float damping  = p.delayDamping;
                 const bool  pingPong = p.delayPingPong;
-                const float width    = p.delayWidth;
                 const bool  bypass   = p.delayBypass;
 
                 // "1/1", "1/2", "1/4", "1/4D", "1/8", "1/8D", "1/8T", "1/16" in beats.
@@ -236,14 +251,16 @@ namespace smoove::dsp
 
                 delayTimeSmoothed.setTargetValue (
                     juce::jlimit (1.0f, (float) sr * 2.4f, delaySeconds * (float) sr));
-                delayMixSmoothed.setTargetValue (delayMix);
+                delayMixSmoothed.setTargetValue (bypass ? 0.0f : delayMix);
                 delayFeedbackSmoothed.setTargetValue (juce::jlimit (0.0f, 0.7f, feedback));
+                delayWidthSmoothed.setTargetValue (p.delayWidth);
 
                 const float dampCutoff = 18000.0f * std::pow (0.015f, damping);
                 delayDampingCoeff = 1.0f
                     - std::exp (-juce::MathConstants<float>::twoPi * dampCutoff / (float) sr);
 
-                if (! bypass && (delayMix > 0.0001f || delayMixSmoothed.isSmoothing()))
+                if ((! bypass && (delayMix > 0.0001f || delayMixSmoothed.isSmoothing()))
+                    || (bypass && delayMixSmoothed.isSmoothing()))
                 {
                     for (int i = 0; i < numSamples; ++i)
                     {
@@ -272,8 +289,9 @@ namespace smoove::dsp
                             delayLine.pushSample (1, inR + std::tanh (dampedR * fb));
                         }
 
-                        const float midWet  = (dampedL + dampedR) * 0.5f;
-                        const float sideWet = (dampedL - dampedR) * 0.5f * width;
+                        const float widthNow = delayWidthSmoothed.getNextValue();
+                        const float midWet   = (dampedL + dampedR) * 0.5f;
+                        const float sideWet  = (dampedL - dampedR) * 0.5f * widthNow;
 
                         const float outL = midWet + sideWet;
                         const float outR = midWet - sideWet;
@@ -306,27 +324,32 @@ namespace smoove::dsp
                 - std::exp (-juce::MathConstants<float>::twoPi * postCutoffs[postFilter]
                                 / (float) sr);
 
-            satMixSmoothed.setTargetValue (juce::jlimit (0.0f, 1.0f, p.satMix + fxMixMod));
+            satMixSmoothed.setTargetValue (satActive
+                                              ? juce::jlimit (0.0f, 1.0f, p.satMix + fxMixMod)
+                                              : 0.0f);
 
             //== Master output ===================================================
             const float gainDb     = p.masterGain;
-            const bool  clipOn     = p.masterClip;
             const float ceilingLin = juce::Decibels::decibelsToGain (p.masterCeiling);
+            const float clipCeiling = juce::jmax (0.0001f, ceilingLin);
             const float releaseSec = juce::jmax (0.01f, p.masterRelease);
             const float masterMix  = p.masterMix;
-            const float tone       = p.masterTone;
-            const float width      = p.masterWidth;
 
             masterGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (gainDb));
             masterMixSmoothed.setTargetValue (masterMix);
+            masterToneSmoothed.setTargetValue (p.masterTone);
+            masterWidthSmoothed.setTargetValue (p.masterWidth);
+            clipMixSmoothed.setTargetValue (p.masterClip ? 1.0f : 0.0f);
 
             const float limiterReleaseCoeff = std::exp (-1.0f / (releaseSec * (float) sr));
 
             //== 3-band EQ coefficients (block rate, no allocation) ==============
-            const bool  eqActive = ! p.eqBypass;
-            const float eqMix    = p.eqMix;
+            eqMixSmoothed.setTargetValue (p.eqBypass ? 0.0f
+                                                     : juce::jlimit (0.0f, 1.0f, p.eqMix));
+            const bool eqProcessing = eqMixSmoothed.getCurrentValue() > 0.0f
+                                      || eqMixSmoothed.isSmoothing();
 
-            if (eqActive)
+            if (eqProcessing)
             {
                 const double eqRate = sr;
 
@@ -343,16 +366,6 @@ namespace smoove::dsp
                     eqHigh[ch].setCoefficients (high);
                 }
             }
-            else
-            {
-                for (int ch = 0; ch < 2; ++ch)
-                {
-                    eqLow[ch].reset();
-                    eqMid[ch].reset();
-                    eqHigh[ch].reset();
-                }
-            }
-
             float peakL = 0.0f, peakR = 0.0f;
 
             for (int i = 0; i < numSamples; ++i)
@@ -360,6 +373,9 @@ namespace smoove::dsp
                 const float gain  = masterGainSmoothed.getNextValue();
                 const float mix   = masterMixSmoothed.getNextValue();
                 const float blend = satMixSmoothed.getNextValue();
+                const float toneNow  = masterToneSmoothed.getNextValue();
+                const float widthNow = masterWidthSmoothed.getNextValue();
+                const float clipNow  = clipMixSmoothed.getNextValue();
 
                 const float dryL = left[i];
                 const float dryR = right[i];
@@ -368,7 +384,7 @@ namespace smoove::dsp
                 float r = dryR;
 
                 //== Saturation (bypassed at zero drive) =========================
-                if (satActive)
+                if (satActive || blend > 0.0f)
                 {
                     float sl  = l * satPreGain + satBiasAmt;
                     float sr2 = r * satPreGain + satBiasAmt;
@@ -417,18 +433,19 @@ namespace smoove::dsp
                 }
 
                 //== 3-band EQ ===================================================
-                if (eqActive)
+                if (eqProcessing)
                 {
                     const float wetL = eqHigh[0].process (eqMid[0].process (eqLow[0].process (l)));
                     const float wetR = eqHigh[1].process (eqMid[1].process (eqLow[1].process (r)));
+                    const float eqNow = eqMixSmoothed.getNextValue();
 
-                    l += (wetL - l) * eqMix;
-                    r += (wetR - r) * eqMix;
+                    l += (wetL - l) * eqNow;
+                    r += (wetR - r) * eqNow;
                 }
 
                 //== Stereo width (M/S) then tilt tone ===========================
                 const float mid  = (l + r) * 0.5f;
-                const float side = (l - r) * 0.5f * width;
+                const float side = (l - r) * 0.5f * widthNow;
 
                 l = mid + side;
                 r = mid - side;
@@ -436,8 +453,8 @@ namespace smoove::dsp
                 toneL += (l - toneL) * toneCoeff;
                 toneR += (r - toneR) * toneCoeff;
 
-                l = toneL * (1.0f - tone) + (l - toneL) * (1.0f + tone);
-                r = toneR * (1.0f - tone) + (r - toneR) * (1.0f + tone);
+                l = toneL * (1.0f - toneNow) + (l - toneL) * (1.0f + toneNow);
+                r = toneR * (1.0f - toneNow) + (r - toneR) * (1.0f + toneNow);
 
                 //== Master gain, limiter and clip ================================
                 const float masterDryL = l;
@@ -457,11 +474,15 @@ namespace smoove::dsp
                 mixL *= limiterGain;
                 mixR *= limiterGain;
 
-                if (clipOn)
+                if (clipNow > 0.0f)
                 {
                     // Soft clip instead of a hard wall, to avoid the harsh edge.
-                    mixL = std::tanh (mixL / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
-                    mixR = std::tanh (mixR / juce::jmax (0.0001f, ceilingLin)) * ceilingLin;
+                    // The blend lets the clip fade in and out without a step.
+                    const float clippedL = std::tanh (mixL / clipCeiling) * clipCeiling;
+                    const float clippedR = std::tanh (mixR / clipCeiling) * clipCeiling;
+
+                    mixL += (clippedL - mixL) * clipNow;
+                    mixR += (clippedR - mixR) * clipNow;
                 }
 
                 // Master dry/wet, so the limiter can be blended in.
@@ -503,10 +524,33 @@ namespace smoove::dsp
             masterGainSmoothed.setCurrentAndTargetValue (
                 juce::Decibels::decibelsToGain (p.masterGain));
             masterMixSmoothed.setCurrentAndTargetValue (p.masterMix);
-            satMixSmoothed.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, p.satMix));
-            delayMixSmoothed.setCurrentAndTargetValue (p.delayMix);
+
+            const bool satActive = p.satType > 0 && p.satDrive > 0.0005f;
+            satMixSmoothed.setCurrentAndTargetValue (satActive
+                                                       ? juce::jlimit (0.0f, 1.0f, p.satMix)
+                                                       : 0.0f);
+
+            const bool chorusOn = juce::jlimit (0, 3, p.chorusVoices) > 0;
+            chorusMixSmoothed.setCurrentAndTargetValue (chorusOn
+                                                          ? juce::jlimit (0.0f, 1.0f, p.chorusMix)
+                                                          : 0.0f);
+            chorusFeedbackSmoothed.setCurrentAndTargetValue (juce::jlimit (0.0f, 0.35f, p.chorusFeedback));
+
+            eqMixSmoothed.setCurrentAndTargetValue (p.eqBypass
+                                                      ? 0.0f
+                                                      : juce::jlimit (0.0f, 1.0f, p.eqMix));
+
+            delayMixSmoothed.setCurrentAndTargetValue (p.delayBypass
+                                                         ? 0.0f
+                                                         : juce::jlimit (0.0f, 1.0f, p.delayMix));
             delayFeedbackSmoothed.setCurrentAndTargetValue (juce::jlimit (0.0f, 0.7f, p.delayFeedback));
             delayTimeSmoothed.setCurrentAndTargetValue ((float) (sampleRate * 0.25));
+            delayWidthSmoothed.setCurrentAndTargetValue (p.delayWidth);
+
+            masterToneSmoothed.setCurrentAndTargetValue (p.masterTone);
+            masterWidthSmoothed.setCurrentAndTargetValue (p.masterWidth);
+            clipMixSmoothed.setCurrentAndTargetValue (p.masterClip ? 1.0f : 0.0f);
+
             primed = true;
         }
 
@@ -533,6 +577,13 @@ namespace smoove::dsp
         juce::SmoothedValue<float> delayMixSmoothed;
         juce::SmoothedValue<float> delayFeedbackSmoothed;
         juce::SmoothedValue<float> delayTimeSmoothed;
+        juce::SmoothedValue<float> delayWidthSmoothed;
+        juce::SmoothedValue<float> chorusMixSmoothed;
+        juce::SmoothedValue<float> chorusFeedbackSmoothed;
+        juce::SmoothedValue<float> eqMixSmoothed;
+        juce::SmoothedValue<float> masterToneSmoothed;
+        juce::SmoothedValue<float> masterWidthSmoothed;
+        juce::SmoothedValue<float> clipMixSmoothed;
 
         float delayDampingCoeff = 0.0f;
         float dampedL = 0.0f, dampedR = 0.0f;
