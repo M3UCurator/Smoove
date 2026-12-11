@@ -54,6 +54,11 @@ namespace smoove::dsp
             juce::dsp::ProcessSpec spec { sampleRate,
                                           (juce::uint32) juce::jmax (1, maxBlockSize), 2 };
 
+            satOversampling.initProcessing ((size_t) juce::jmax (1, maxBlockSize));
+            satOversampling.reset();
+            satWet.setSize (2, juce::jmax (1, maxBlockSize), false, false, true);
+            monoBuffer.setSize (2, juce::jmax (1, maxBlockSize), false, false, true);
+
             for (auto& voice : chorusVoices)
             {
                 voice.left.prepare (spec);
@@ -92,6 +97,7 @@ namespace smoove::dsp
             masterGainSmoothed.reset (sampleRate, 0.02);
             masterMixSmoothed.reset (sampleRate, 0.02);
             satMixSmoothed.reset (sampleRate, 0.02);
+            satDriveSmoothed.reset (sampleRate * 2.0, 0.02);
             delayMixSmoothed.reset (sampleRate, 0.02);
             delayFeedbackSmoothed.reset (sampleRate, 0.02);
             delayTimeSmoothed.reset (sampleRate, 0.05);
@@ -122,6 +128,7 @@ namespace smoove::dsp
             chorusPhase = 0.0f;
             chorusHpState[0] = chorusHpState[1] = 0.0f;
             delayLine.reset();
+            satOversampling.reset();
 
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -142,17 +149,46 @@ namespace smoove::dsp
         void process (juce::AudioBuffer<float>& buffer, const FxChainParams& p,
                       float fxMixMod) noexcept
         {
-            const int numSamples = buffer.getNumSamples();
+            juce::ScopedNoDenormals noDenormals;
 
-            if (numSamples <= 0 || buffer.getNumChannels() < 2)
+            const int numSamples  = buffer.getNumSamples();
+            const int numChannels = buffer.getNumChannels();
+
+            if (numSamples <= 0 || numChannels <= 0)
                 return;
 
+            if (numChannels >= 2)
+            {
+                processStereo (buffer.getWritePointer (0), buffer.getWritePointer (1),
+                               numSamples, p, fxMixMod);
+                return;
+            }
+
+            // Mono: run the stereo chain on an internal copy, then collapse to
+            // one channel. A mono host still gets the full FX, not a dry pass.
+            if (monoBuffer.getNumSamples() < numSamples)
+                monoBuffer.setSize (2, numSamples, false, false, true);
+
+            auto* src   = buffer.getWritePointer (0);
+            auto* monoL = monoBuffer.getWritePointer (0);
+            auto* monoR = monoBuffer.getWritePointer (1);
+
+            for (int i = 0; i < numSamples; ++i)
+                monoL[i] = monoR[i] = src[i];
+
+            processStereo (monoL, monoR, numSamples, p, fxMixMod);
+
+            for (int i = 0; i < numSamples; ++i)
+                src[i] = monoL[i];
+        }
+
+        void processStereo (float* left, float* right, int numSamples,
+                            const FxChainParams& p, float fxMixMod) noexcept
+        {
             if (! primed)
                 prime (p);
 
             const double sr = sampleRate;
-            auto* left  = buffer.getWritePointer (0);
-            auto* right = buffer.getWritePointer (1);
 
             //== Chorus (multi-voice, low-cut wet path) ==========================
             {
@@ -302,30 +338,92 @@ namespace smoove::dsp
                 }
             }
 
-            //== Saturation stage coefficients ===================================
-            // 0 = Off, 1 = Soft Tube, 2 = Warm Tape, 3 = Hard Clip.
+            //== Saturation stage (2x oversampled) ===============================
+            // 0 = Off, 1 = Soft Tube, 2 = Warm Tape, 3 = Hard Clip. The drive
+            // runs at twice the sample rate, so the non-linearity makes far
+            // less aliasing (the "digital grit" that reads as an artifact).
             const int   satType     = juce::jlimit (0, 3, p.satType);
             const float satDrive    = p.satDrive;
             const float satTone     = p.satTone;
             const float satBias     = p.satBias;
             const int   postFilter  = juce::jlimit (0, 3, p.satPostFilter);
-            const float satPreGain  = 1.0f + satDrive * 3.0f;
-            const float satBiasAmt  = satBias * satDrive;
-            const bool  satActive   = satType > 0 && satDrive > 0.0005f;
-
-            satDcCoeff   = 1.0f
-                - std::exp (-juce::MathConstants<float>::twoPi * 12.0f / (float) sr);
-            satToneCoeff = 1.0f
-                - std::exp (-juce::MathConstants<float>::twoPi * 1200.0f / (float) sr);
 
             static const float postCutoffs[] = { 20000.0f, 16000.0f, 12000.0f, 8000.0f };
-            satPostCoeff = 1.0f
-                - std::exp (-juce::MathConstants<float>::twoPi * postCutoffs[postFilter]
-                                / (float) sr);
 
-            satMixSmoothed.setTargetValue (satActive
+            satDriveSmoothed.setTargetValue (satDrive);
+            satMixSmoothed.setTargetValue (satType > 0
                                               ? juce::jlimit (0.0f, 1.0f, p.satMix + fxMixMod)
                                               : 0.0f);
+
+            // Keep running while the mix fades out, so a drive switch never steps.
+            const bool satProcess = satType > 0
+                                    || satMixSmoothed.isSmoothing()
+                                    || satMixSmoothed.getCurrentValue() > 1.0e-4f;
+
+            if (satProcess)
+            {
+                if (satWet.getNumSamples() < numSamples)
+                    satWet.setSize (2, numSamples, false, false, true);
+
+                auto* wetL = satWet.getWritePointer (0);
+                auto* wetR = satWet.getWritePointer (1);
+
+                juce::FloatVectorOperations::copy (wetL, left,  numSamples);
+                juce::FloatVectorOperations::copy (wetR, right, numSamples);
+
+                float* wetChans[2] = { wetL, wetR };
+                juce::dsp::AudioBlock<float> wetBlock (wetChans, 2, (size_t) numSamples);
+
+                auto up = satOversampling.processSamplesUp (wetBlock);
+
+                const int    osSamples = (int) up.getNumSamples();
+                const double osRate    = sr * 2.0;
+                const int    shapeType = satType > 0 ? satType : 1;
+
+                const float dcCoeff   = 1.0f
+                    - std::exp (-juce::MathConstants<float>::twoPi * 12.0f / (float) osRate);
+                const float toneCoeffOS = 1.0f
+                    - std::exp (-juce::MathConstants<float>::twoPi * 1200.0f / (float) osRate);
+                const float postCoeff = 1.0f
+                    - std::exp (-juce::MathConstants<float>::twoPi * postCutoffs[postFilter]
+                                    / (float) osRate);
+
+                satDcCoeff = dcCoeff;
+                satToneCoeff = toneCoeffOS;
+                satPostCoeff = postCoeff;
+
+                for (int s = 0; s < osSamples; ++s)
+                {
+                    const float driveNow = satDriveSmoothed.getNextValue();
+                    const float preGain  = 1.0f + driveNow * 3.0f;
+                    const float biasAmt  = satBias * driveNow;
+
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        float x = up.getSample (ch, s) * preGain + biasAmt;
+                        float y;
+
+                        if (shapeType == 1)
+                            y = std::tanh (x * 1.4f);
+                        else if (shapeType == 2)
+                            y = x / (1.0f + std::abs (x));
+                        else
+                            y = juce::jlimit (-1.0f, 1.0f, x);
+
+                        satDc[ch] += (y - satDc[ch]) * dcCoeff;
+                        y -= satDc[ch];
+
+                        satToneState[ch] += (y - satToneState[ch]) * toneCoeffOS;
+                        y = satToneState[ch] * (1.0f - satTone)
+                            + (y - satToneState[ch]) * satTone;
+
+                        satPostState[ch] += (y - satPostState[ch]) * postCoeff;
+                        up.setSample (ch, s, satPostState[ch]);
+                    }
+                }
+
+                satOversampling.processSamplesDown (wetBlock);
+            }
 
             //== Master output ===================================================
             const float gainDb     = p.masterGain;
@@ -358,11 +456,15 @@ namespace smoove::dsp
                 const auto high = smoove::dsp::Biquad::highShelf (eqRate, p.eqHighFreq,
                                                                   p.eqHighGain);
 
+                // Ramp the coefficients over the block instead of jumping them.
+                // A direct swap can ring or click when a band is moved.
+                const int rampSamples = juce::jmax (1, numSamples);
+
                 for (int ch = 0; ch < 2; ++ch)
                 {
-                    eqLow[ch].setCoefficients (low);
-                    eqMid[ch].setCoefficients (mid);
-                    eqHigh[ch].setCoefficients (high);
+                    eqLow[ch].setCoefficientsRamped (low, rampSamples);
+                    eqMid[ch].setCoefficientsRamped (mid, rampSamples);
+                    eqHigh[ch].setCoefficientsRamped (high, rampSamples);
                 }
             }
             float peakL = 0.0f, peakR = 0.0f;
@@ -382,46 +484,14 @@ namespace smoove::dsp
                 float l = dryL;
                 float r = dryR;
 
-                //== Saturation (bypassed at zero drive) =========================
-                if (satActive || blend > 0.0f)
+                //== Saturation blend (wet signal is 2x oversampled) =============
+                if (satProcess)
                 {
-                    float sl  = l * satPreGain + satBiasAmt;
-                    float sr2 = r * satPreGain + satBiasAmt;
+                    const float wetL = satWet.getSample (0, i);
+                    const float wetR = satWet.getSample (1, i);
 
-                    if (satType == 1)
-                    {
-                        sl  = std::tanh (sl * 1.4f);
-                        sr2 = std::tanh (sr2 * 1.4f);
-                    }
-                    else if (satType == 2)
-                    {
-                        sl  = sl  / (1.0f + std::abs (sl));
-                        sr2 = sr2 / (1.0f + std::abs (sr2));
-                    }
-                    else
-                    {
-                        sl  = juce::jlimit (-1.0f, 1.0f, sl);
-                        sr2 = juce::jlimit (-1.0f, 1.0f, sr2);
-                    }
-
-                    // Remove the DC the bias offset introduced.
-                    satDc[0] += (sl  - satDc[0]) * satDcCoeff;
-                    satDc[1] += (sr2 - satDc[1]) * satDcCoeff;
-                    sl  -= satDc[0];
-                    sr2 -= satDc[1];
-
-                    // Tilt: 0 = dark, 1 = bright.
-                    satToneState[0] += (sl  - satToneState[0]) * satToneCoeff;
-                    satToneState[1] += (sr2 - satToneState[1]) * satToneCoeff;
-
-                    sl  = satToneState[0] * (1.0f - satTone) + (sl  - satToneState[0]) * satTone;
-                    sr2 = satToneState[1] * (1.0f - satTone) + (sr2 - satToneState[1]) * satTone;
-
-                    satPostState[0] += (sl  - satPostState[0]) * satPostCoeff;
-                    satPostState[1] += (sr2 - satPostState[1]) * satPostCoeff;
-
-                    l += (satPostState[0] - l) * blend;
-                    r += (satPostState[1] - r) * blend;
+                    l += (wetL - l) * blend;
+                    r += (wetR - r) * blend;
                 }
                 else
                 {
@@ -528,6 +598,7 @@ namespace smoove::dsp
             satMixSmoothed.setCurrentAndTargetValue (satActive
                                                        ? juce::jlimit (0.0f, 1.0f, p.satMix)
                                                        : 0.0f);
+            satDriveSmoothed.setCurrentAndTargetValue (p.satDrive);
 
             const bool chorusOn = juce::jlimit (0, 3, p.chorusVoices) > 0;
             chorusMixSmoothed.setCurrentAndTargetValue (chorusOn
@@ -583,6 +654,7 @@ namespace smoove::dsp
         juce::SmoothedValue<float> masterToneSmoothed;
         juce::SmoothedValue<float> masterWidthSmoothed;
         juce::SmoothedValue<float> clipMixSmoothed;
+        juce::SmoothedValue<float> satDriveSmoothed;
 
         float delayDampingCoeff = 0.0f;
         float dampedL = 0.0f, dampedR = 0.0f;
@@ -591,6 +663,13 @@ namespace smoove::dsp
         float toneL = 0.0f, toneR = 0.0f;
 
         smoove::dsp::Biquad eqLow[2], eqMid[2], eqHigh[2];
+
+        // 2x oversampling on the drive stage and the scratch buffers the mono
+        // and wet paths need. All sized in prepare(), so the audio thread
+        // allocates nothing in normal use.
+        juce::dsp::Oversampling<float> satOversampling {
+            2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false };
+        juce::AudioBuffer<float> satWet, monoBuffer;
 
         float lastPeakL = 0.0f, lastPeakR = 0.0f;
     };

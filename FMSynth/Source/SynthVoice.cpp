@@ -75,6 +75,7 @@ void SynthVoice::prepare (double newSampleRate)
     ampEnv.setSampleRate (sampleRate);
     modEnv.setSampleRate (sampleRate);
     cutoffSmoothed.reset (sampleRate, 0.005);
+    resonanceSmoothed.reset (sampleRate, 0.01);
     lfo.prepare (sampleRate);
 
     // Ramp times for the per-sample control smoothers. The FM index uses a
@@ -174,6 +175,8 @@ void SynthVoice::primeSmoothers()
     driveAmountSmoothed.setCurrentAndTargetValue (0.0f);
     ampLevelModSmoothed.setCurrentAndTargetValue (1.0f);
     filterTypeGainSmoothed.setCurrentAndTargetValue (1.0f);
+    resonanceSmoothed.setCurrentAndTargetValue (
+        juce::jlimit (0.0f, 0.98f, load (params.filterRes, 0.15f)));
 
     const float cutoff = juce::jlimit (minCutoffHz, 20000.0f, load (params.filterCutoff, 8000.0f));
     combDelaySmoothed.setCurrentAndTargetValue (
@@ -342,6 +345,8 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
         || params.oscWave[1] == nullptr || params.oscWave[2] == nullptr
         || params.a4Tuning == nullptr || numSamples <= 0)
         return;
+
+    juce::ScopedNoDenormals noDenormals;
 
     const int numChannels = outputBuffer.getNumChannels();
 
@@ -761,10 +766,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             }
             else
             {
+                resonanceSmoothed.setTargetValue (filterResHeld);
+                const float resNow = resonanceSmoothed.getNextValue();
+
                 filterStage1.setCutoffFrequency (cutoff);
                 filterStage2.setCutoffFrequency (cutoff);
-                filterStage1.setResonance (filterResHeld);
-                filterStage2.setResonance (filterResHeld);
+                filterStage1.setResonance (resNow);
+                filterStage2.setResonance (resNow);
             }
         }
 

@@ -211,6 +211,7 @@ private:
     bool filterSwitchPending = false;
 
     juce::SmoothedValue<float> cutoffSmoothed;
+    juce::SmoothedValue<float> resonanceSmoothed;
 
     // Every control that scales or shapes the signal is smoothed per sample.
     // A step in any of them is a click.
