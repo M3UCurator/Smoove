@@ -100,6 +100,11 @@ private:
     //== Smart disable and host program changes ==============================
     std::atomic<bool> idle { false };
     std::atomic<int>  pendingProgramChange { -1 };
+
+    // Program index the last loaded session state was saved on. A host sets
+    // this program after it restores the state; skip that reload so the
+    // restored (possibly edited) patch is not replaced.
+    int lastRestoredProgramIndex = -1;
     juce::int64       silentSamples = 0;
 
 

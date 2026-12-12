@@ -300,6 +300,20 @@ int FMSynthAudioProcessor::getCurrentProgram()
 
 void FMSynthAudioProcessor::setCurrentProgram (int index)
 {
+    // A host restores the saved program after it loads the plug-in state. If
+    // this is that program, reloading the factory patch would throw away the
+    // restored (possibly edited) sound. Keep the restored state, and forget
+    // the marker so a later MIDI or browser program change still loads.
+    if (index == lastRestoredProgramIndex)
+    {
+        lastRestoredProgramIndex = -1;
+        return;
+    }
+
+    // Picking the preset that is already loaded keeps the current edits.
+    if (index == presetManager.getCurrentPresetIndex())
+        return;
+
     presetManager.loadPreset (index);
     notifyPresetChanged();
 }
@@ -342,6 +356,8 @@ void FMSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("presetName", presetManager.getCurrentPresetName(), nullptr);
+    state.setProperty ("presetIndex", presetManager.getCurrentPresetIndex(), nullptr);
+    state.setProperty ("presetIsUser", presetManager.isCurrentPresetUser(), nullptr);
     state.setProperty ("presetFormat", PresetManager::presetFormatVersion, nullptr);
 
     if (auto xml = state.createXml())
@@ -370,6 +386,11 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
     // Keep the preset name/identity from the session instead of reverting to
     // Init Sine, and let the host show the restored preset name.
     presetManager.restoreFromState (tree);
+
+    // Remember the program index the host will set next, so its reload does
+    // not overwrite the restored patch.
+    lastRestoredProgramIndex = (int) tree.getProperty ("presetIndex", -1);
+
     notifyPresetChanged();
 }
 

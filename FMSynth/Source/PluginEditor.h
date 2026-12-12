@@ -137,12 +137,18 @@ private:
     {
         ParamChoice (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
                      const juce::String& displayName, bool compact = false)
-            : attachment (state, paramId, box), isCompact (compact)
+            : isCompact (compact)
         {
             if (auto* pc = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (paramId)))
                 box.addItemList (pc->choices, 1);
             else if (auto* p = state.getParameter (paramId))
                 box.addItemList (p->getAllValueStrings(), 1);
+
+            // Fill the list first: the attachment picks the item by counting
+            // the list, so an empty list leaves the box blank or on the wrong
+            // wave until the parameter changes again.
+            attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+                state, paramId, box);
 
             box.setJustificationType (juce::Justification::centred);
             box.setTitle (displayName.isNotEmpty() ? displayName : paramId);
@@ -185,7 +191,7 @@ private:
 
         juce::Label name;
         juce::ComboBox box;
-        juce::AudioProcessorValueTreeState::ComboBoxAttachment attachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
         bool isCompact = false;
     };
 

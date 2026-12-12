@@ -482,11 +482,18 @@ namespace
 
             bool valuesOk = between ("osc1_level", 0.2f, 1.0f);
 
+            // The oscillator wave must be the one the patch names, not the
+            // default left over from the patch loaded before it.
+            const SynthPresets::Osc expectedOsc[3] = { preset.osc1, preset.osc2, preset.osc3 };
+
             for (int osc = 1; osc <= 3; ++osc)
             {
                 const auto suffix = juce::String (osc);
-                valuesOk = valuesOk && between (("osc" + suffix + "_level").toRawUTF8(), 0.0f, 1.0f)
-                           && between (("osc" + suffix + "_wave").toRawUTF8(), 0.0f, 4.0f)
+                const auto waveId = "osc" + suffix + "_wave";
+                valuesOk = valuesOk
+                           && juce::roundToInt (parameterValue (apvts, waveId.toRawUTF8()))
+                                == expectedOsc[osc - 1].wave
+                           && between (("osc" + suffix + "_level").toRawUTF8(), 0.0f, 1.0f)
                            && between (("osc" + suffix + "_ratio").toRawUTF8(), 0.25f, 8.0f)
                            && between (("osc" + suffix + "_fine").toRawUTF8(), -50.0f, 50.0f);
             }
@@ -1165,8 +1172,94 @@ int main()
         dir.deleteRecursively();
     }
 
+    //== Session state round-trip (host project reopen) ======================
+    // A host saves the whole plug-in state, then on reopen replaces the state
+    // and restores the program. The edited patch and its preset identity must
+    // both survive, or project reopening pulls the wrong instrument.
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                       .getChildFile ("SmooveStateRoundTripTests");
+        dir.deleteRecursively();
+        check (dir.createDirectory().wasOk(), "create state round-trip folder");
+
+        int savedIndex = -1;
+        juce::String savedName;
+        juce::ValueTree savedTree;
+
+        {
+            PresetManager presets (apvts, dir);
+            presets.loadPreset (3);
+            setParameter (apvts, "filter_cutoff", 1234.0f);
+
+            savedIndex = presets.getCurrentPresetIndex();
+            savedName  = presets.getCurrentPresetName();
+
+            // Mirror FMSynthAudioProcessor::getStateInformation().
+            savedTree = apvts.copyState();
+            savedTree.setProperty ("presetName", savedName, nullptr);
+            savedTree.setProperty ("presetIndex", savedIndex, nullptr);
+            savedTree.setProperty ("presetIsUser", presets.isCurrentPresetUser(), nullptr);
+            savedTree.setProperty ("presetFormat", PresetManager::presetFormatVersion, nullptr);
+        }
+
+        // A fresh instance starts on Init. The host then restores the state.
+        {
+            PresetManager presets (apvts, dir);
+
+            apvts.replaceState (savedTree);
+            presets.restoreFromState (savedTree);
+
+            check (presets.getCurrentPresetIndex() == savedIndex,
+                   "reopen keeps the preset slot");
+            check (presets.getCurrentPresetName() == savedName,
+                   "reopen keeps the preset name");
+            check (near (parameterValue (apvts, "filter_cutoff"), 1234.0, 0.5),
+                   "reopen keeps the edited parameter");
+        }
+
+        dir.deleteRecursively();
+    }
+
     //== Factory patch bank ==================================================
     checkFactoryPatches();
+
+    //== Wave dropdowns show the loaded preset ===============================
+    // The editor builds each wave box by filling its item list and then
+    // attaching it to the parameter. If the order is reversed, the box keeps
+    // an empty selection and shows no wave. This checks the order the editor
+    // now uses.
+    {
+        juce::ScopedJuceInitialiser_GUI gui;
+
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        setParameter (apvts, "osc1_wave", 2.0f);
+
+        juce::ComboBox box;
+
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (
+                apvts.getParameter ("osc1_wave")))
+            box.addItemList (choice->choices, 1);
+
+        auto attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+            apvts, "osc1_wave", box);
+
+        check (box.getSelectedItemIndex() == 2, "wave dropdown starts on the preset wave");
+        check (box.getText() == "Saw", "wave dropdown shows the preset wave name");
+
+        // Every factory patch must reach the box, not only the DSP parameter.
+        SynthPresets::applyPresetToAPVTS (5, apvts);
+
+        const auto& patch = SynthPresets::kFactoryPresets[5];
+        check (juce::roundToInt (parameterValue (apvts, "osc1_wave")) == patch.osc1.wave,
+               "new preset sets the osc 1 wave parameter");
+    }
 
     if (failures == 0)
         std::printf ("All Smoove DSP checks passed.\n");

@@ -397,15 +397,28 @@ void PresetManager::restoreFromState (const juce::ValueTree& tree)
 
     currentName = savedName;
 
+    // A name match is the most stable link: the user bank can gain or lose a
+    // patch and shift every index after it, but a name stays put.
     const int match = findPresetIndexByName (savedName);
 
     if (match >= 0)
     {
         currentIndex = match;
         currentIsUser = match >= factoryCount;
+        return;
     }
-    // Otherwise the restored state is a custom/unsaved patch: keep its name and
-    // leave the index alone rather than forcing Init Sine.
+
+    // A custom/unsaved patch keeps its name. Restore its bank slot too, so a
+    // host program change on project load cannot swap the restored sound for
+    // whatever patch now sits on the old index.
+    const int savedIndex = (int) tree.getProperty ("presetIndex", -1);
+    const bool savedIsUser = (bool) tree.getProperty ("presetIsUser", false);
+
+    if (juce::isPositiveAndBelow (savedIndex, getNumPresets()))
+    {
+        currentIndex = savedIndex;
+        currentIsUser = savedIsUser && savedIndex >= factoryCount;
+    }
 }
 
 bool PresetManager::saveUserPreset (const juce::String& name)
