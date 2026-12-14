@@ -63,6 +63,14 @@ namespace
 
     void applyFullFx (smoove::dsp::FxChainParams& p)
     {
+        p.eqPanOn = true;
+        p.eqPanFreq = 1800.0f;
+        p.eqPanLevel = 4.0f;
+        p.eqPanQ = 1.5f;
+        p.eqPanTone = -2.0f;
+        p.eqPanPan = 0.15f;
+        p.eqPanWidth = 0.6f;
+
         p.chorusOn = true;
         p.chorusRate = 1.1f;
         p.chorusDepth = 45.0f;

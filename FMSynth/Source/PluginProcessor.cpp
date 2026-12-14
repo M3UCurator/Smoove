@@ -354,7 +354,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     // Keep the master output below a safe ceiling when voices and FX stack up.
     // The gain ramps per sample: a gain step once per block is a click.
     const bool autoGainOn = *apvts.getRawParameterValue ("auto_gain") > 0.5f;
-    autoGain.process (synthBuffer, juce::jmax (peakL, peakR), autoGainOn);
+    autoGain.process (fxBuffer, juce::jmax (peakL, peakR), autoGainOn);
 
     for (int ch = 0; ch < juce::jmin (numChannels, 2); ++ch)
         buffer.copyFrom (ch, 0, synthBuffer, ch, 0, numSamples);
