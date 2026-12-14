@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "SmooveSine.h"
+#include "EqualizerPan.h"
 
 namespace smoove::dsp
 {
@@ -21,6 +22,15 @@ namespace smoove::dsp
         bool  gritOn = false;
         float gritTone = 0.0f;         // -12..+12 dB tilt
         float gritLowCut = 80.0f;      // 20..400 Hz
+
+        // Equalizer / Pan stage
+        bool  eqPanOn = true;
+        float eqPanFreq = 1000.0f;
+        float eqPanLevel = 0.0f;
+        float eqPanQ = 1.0f;
+        float eqPanTone = 0.0f;
+        float eqPanPan = 0.0f;
+        float eqPanWidth = 0.5f;
 
         bool  chorusOn = false;
         float chorusRate = 0.8f;       // 0.1..8 Hz
@@ -86,6 +96,11 @@ namespace smoove::dsp
             masterCeilingSmoothed.reset (sampleRate, 0.02);
             clipBlendSmoothed.reset     (sampleRate, 0.02);
 
+            {
+                juce::dsp::ProcessSpec spec { sampleRate, (double) maxBlock, 2 };
+                eqPan.prepare (spec);
+            }
+
             reset();
         }
 
@@ -106,6 +121,8 @@ namespace smoove::dsp
             gritHpL = gritHpR = 0.0f;
             gritTiltL = gritTiltR = 0.0f;
             gritLpL = gritLpR = 0.0f;
+
+            eqPan.reset();
 
             limiterGain = 1.0f;
             lastPeakL = lastPeakR = 0.0f;
@@ -158,56 +175,13 @@ namespace smoove::dsp
 
             const float sr = (float) sampleRate;
 
-            //== Stage 1: Tone ====================================================
-            // Linear low cut and tone tilt only. The drive shaper is gone, so
-            // this stage never adds dirt of its own.
+            //== Stage 1: Equalizer / Pan =========================================
             {
-                const float toneDb = juce::jlimit (-12.0f, 12.0f, p.gritTone);
-                const float lowCut  = juce::jlimit (20.0f, 400.0f, p.gritLowCut);
-
-                gritMixSmoothed.setTargetValue (p.gritOn ? 1.0f : 0.0f);
-                gritToneLowSmoothed.setTargetValue (
-                    juce::Decibels::decibelsToGain (toneDb * 0.5f));
-                gritToneHighSmoothed.setTargetValue (
-                    juce::Decibels::decibelsToGain (-toneDb * 0.5f));
-
-                const bool toneActive = p.gritOn
-                                        || gritMixSmoothed.isSmoothing()
-                                        || gritMixSmoothed.getCurrentValue() > 1.0e-4f;
-
-                if (toneActive)
-                {
-                    const float hpCoeff = 1.0f - std::exp (
-                        -juce::MathConstants<float>::twoPi * lowCut / sr);
-
-                    const float tiltCoeff = 1.0f - std::exp (
-                        -juce::MathConstants<float>::twoPi * 700.0f / sr);
-
-                    for (int i = 0; i < numSamples; ++i)
-                    {
-                        const float mixNow  = gritMixSmoothed.getNextValue();
-                        const float lowGain = gritToneLowSmoothed.getNextValue();
-                        const float highGain = gritToneHighSmoothed.getNextValue();
-
-                        const float inL = left[i];
-                        const float inR = right[i];
-
-                        gritHpL += (inL - gritHpL) * hpCoeff;
-                        gritHpR += (inR - gritHpR) * hpCoeff;
-
-                        float wL = inL - gritHpL;
-                        float wR = inR - gritHpR;
-
-                        gritTiltL += (wL - gritTiltL) * tiltCoeff;
-                        gritTiltR += (wR - gritTiltR) * tiltCoeff;
-
-                        wL = gritTiltL * lowGain + (wL - gritTiltL) * highGain;
-                        wR = gritTiltR * lowGain + (wR - gritTiltR) * highGain;
-
-                        left[i]  = inL + (wL - inL) * mixNow;
-                        right[i] = inR + (wR - inR) * mixNow;
-                    }
-                }
+                float* chans[2] = { left, right };
+                juce::AudioBuffer<float> buf (chans, 2, numSamples);
+                eqPan.process (buf,
+                               p.eqPanFreq, p.eqPanLevel, p.eqPanQ, p.eqPanTone,
+                               p.eqPanPan, p.eqPanWidth, p.eqPanOn);
             }
 
             //== Stage 2: Chorus ================================================
@@ -500,6 +474,8 @@ namespace smoove::dsp
         float gritLpL = 0.0f, gritLpR = 0.0f;
 
         float limiterGain = 1.0f;
+
+        smoove::dsp::EqualizerPan eqPan;
 
         juce::SmoothedValue<float> gritMixSmoothed;
         juce::SmoothedValue<float> gritToneLowSmoothed, gritToneHighSmoothed;

@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "FxParameters.h"
+#include "EqualizerPan.h"
 #include "SmooveModMatrix.h"
 #include "SynthVoice.h"
 
@@ -155,6 +156,9 @@ namespace smoove::params
 
         //== Four-stage FX chain: tone & grit, chorus, delay, master polish ======
         smoove::params::addFxParameters (layout);
+
+        //== Equalizer / Pan stage ============================================
+        smoove::dsp::addEqualizerPanParameters (layout);
 
         return layout;
     }

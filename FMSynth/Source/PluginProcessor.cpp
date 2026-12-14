@@ -340,6 +340,14 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     fxParams.gritTone   = param ("grit_tone");
     fxParams.gritLowCut = param ("grit_low_cut");
 
+    fxParams.eqPanOn    = param ("eqPanEnabled") > 0.5f;
+    fxParams.eqPanFreq  = param ("eqPanFreq");
+    fxParams.eqPanLevel = param ("eqPanLevel");
+    fxParams.eqPanQ     = param ("eqPanQ");
+    fxParams.eqPanTone  = param ("eqPanTone");
+    fxParams.eqPanPan   = param ("eqPanLR");
+    fxParams.eqPanWidth = param ("eqPanWidth");
+
     // Stage 2: Chorus
     fxParams.chorusOn    = param ("chorus_on") > 0.5f;
     fxParams.chorusRate  = param ("chorus_rate");

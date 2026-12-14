@@ -11,6 +11,7 @@
 #include "PluginProcessor.h"
 #include "SmooveFormat.h"
 #include "SmooveLayout.h"
+#include "EqualizerPan.h"
 #include "SmooveLookAndFeel.h"
 #include "ModMatrixCard.h"
 
@@ -761,8 +762,8 @@ private:
     ModuleCard modCard      { "MOD MATRIX" };
 
     ModuleCard fxBanner     { "FX CHAIN & SIGNAL PATH",
-                              "TONE  ->  CHORUS  ->  DELAY  ->  MASTER POLISH" };
-    ModuleCard gritCard     { "TONE", "Low Cut & Tilt" };
+                              "EQ / PAN  ->  CHORUS  ->  DELAY  ->  MASTER POLISH" };
+    smoove::ui::EqualizerPanCard eqPanCard { processor.apvts };
     ModuleCard chorusCard   { "CHORUS", "Stereo Modulation" };
     ModuleCard delayCard    { "DELAY", "Rhythm & Ambience" };
     ModuleCard masterCard   { "MASTER POLISH", "Level & Clip Protection" };

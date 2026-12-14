@@ -169,8 +169,10 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     for (auto* card : { &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
                          &ampEnvCard, &filterCard, &modCard, &fxBanner,
-                         &gritCard, &chorusCard, &delayCard, &masterCard })
+                         &chorusCard, &delayCard, &masterCard })
         content.addAndMakeVisible (*card);
+
+    content.addAndMakeVisible (eqPanCard);
 
     auto addKnob = [this] (const juce::String& id, const juce::String& text,
                            juce::OwnedArray<ParamKnob>& target, ModuleCard& card,
@@ -279,10 +281,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob ("mod_release", "RELEASE", modKnobs, modEnvCard);
 
     //== FX page: four stages, in signal order ===============================
-    // 1. Tone & Grit
-    addToggle ("grit_on",      "ON",       gritToggles, gritCard);
-    addKnob   ("grit_tone",    "TONE",     gritKnobs, gritCard);
-    addKnob   ("grit_low_cut", "LOW CUT",  gritKnobs, gritCard);
+    // 1. Equalizer / Pan (self-contained card)
 
     // 2. Chorus
     addToggle ("chorus_on",    "ON",       chorusToggles, chorusCard);
@@ -641,8 +640,9 @@ void FMSynthAudioProcessorEditor::setPage (bool synthPage)
                          &ampEnvCard, &filterCard, &modCard })
         card->setVisible (synthPage);
 
-    for (auto* card : { &fxBanner, &gritCard, &chorusCard, &delayCard, &masterCard })
+    for (auto* card : { &fxBanner, &chorusCard, &delayCard, &masterCard })
         card->setVisible (! synthPage);
+    eqPanCard.setVisible (! synthPage);
 
     synthTab.setToggleState (synthPage, juce::dontSendNotification);
     fxTab.setToggleState (! synthPage, juce::dontSendNotification);
@@ -1051,7 +1051,7 @@ void FMSynthAudioProcessorEditor::resized()
         fxArea.removeFromTop (6);
 
         const auto cols = smoove::ui::splitHorizontal<4> (fxArea, 8);
-        gritCard.setBounds   (cols[0]);
+        eqPanCard.setBounds  (cols[0]);
         chorusCard.setBounds (cols[1]);
         delayCard.setBounds  (cols[2]);
         masterCard.setBounds (cols[3]);
@@ -1067,18 +1067,8 @@ void FMSynthAudioProcessorEditor::resized()
             return cell.withHeight (juce::jmin (cell.getHeight(), knobH)).reduced (1, 0);
         };
 
-        //== Tone & Grit =====================================================
-        {
-            auto inner = gritCard.getContentBounds();
-            inner = inner.withHeight (juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
-            gritToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (1, 0));
-            inner.removeFromTop (rowGap);
-
-            const auto slots = smoove::ui::splitHorizontal<2> (inner.removeFromTop (knobH), colGap);
-
-            for (int i = 0; i < 2; ++i)
-                gritKnobs[i]->setBounds (knobCell (slots[(size_t) i]));
-        }
+        //== Equalizer / Pan =================================================
+        // (self-contained card; no extra layout needed)
 
         //== Chorus ==========================================================
         {
