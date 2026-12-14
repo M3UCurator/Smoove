@@ -64,15 +64,14 @@ std::array<juce::Rectangle<int>, N> splitVertical (juce::Rectangle<int> col, int
  * Fixed editor geometry, matching the two mockup pages:
  *
  *   ┌───────────────────────── top bar ─────────────────────────┐
- *   │ presets │  col 1 (34%)  │ col 2 (24%) │  col 3 (rest)    │
- *   │ sidebar │  OSC / LFO    │ FM / ENV    │ AMP / FLT / MAT  │
+ *   │  col 1 (34%)     │ col 2 (24%)     │   col 3 (rest)      │
+ *   │  OSC / LFO       │ FM / ENV        │   AMP / FLT / MAT   │
  *   ├───────────────── macro strip (52) ───────────────────────┤
  *   └──────────────── keyboard (80) ───────────────────────────┘
  */
 struct WorkstationBounds
 {
     juce::Rectangle<int> topBar;
-    juce::Rectangle<int> browserPanel;
     juce::Rectangle<int> workspace;
     juce::Rectangle<int> macroStrip;
     juce::Rectangle<int> keyboardBar;
@@ -106,14 +105,6 @@ struct WorkstationBounds
         // Height for the macro knobs plus their read-outs.
         out.macroStrip = bounds.removeFromBottom (52);
         bounds.removeFromBottom (gap);
-
-        const int totalW = bounds.getWidth();
-
-        int browserW = juce::jlimit (170, 250, juce::roundToInt (totalW * 0.17f));
-        browserW = juce::jmin (browserW, juce::jmax (120, totalW - 300 - gap));
-
-        out.browserPanel = bounds.removeFromLeft (browserW);
-        bounds.removeFromLeft (gap);
 
         out.workspace = bounds;
 

@@ -2,17 +2,10 @@
 
 #include "SmooveModMatrix.h"
 
-#include <algorithm>
 #include <cmath>
 
 namespace
 {
-    int indexIn (const std::vector<int>& values, int value)
-    {
-        const auto it = std::find (values.begin(), values.end(), value);
-        return it == values.end() ? -1 : (int) std::distance (values.begin(), it);
-    }
-
     constexpr int designW = 1280;
     constexpr int designH = 720;
 
@@ -174,7 +167,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     processor.presetChangeBroadcaster.addChangeListener (this);
     addAndMakeVisible (content);
 
-    for (auto* card : { &browseCard, &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
+    for (auto* card : { &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
                          &ampEnvCard, &filterCard, &modCard, &fxBanner,
                          &gritCard, &chorusCard, &delayCard, &masterCard })
         content.addAndMakeVisible (*card);
@@ -383,7 +376,6 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     presetBox.setTitle ("Preset");
     presetBox.setDescription ("Preset - choose from the list");
 
-    presetList.setTitle ("Preset browser");
     prevPreset.setTitle ("Previous preset");
     nextPreset.setTitle ("Next preset");
     savePreset.setTitle ("Save preset");
@@ -440,34 +432,12 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
         menu.showMenuAsync (juce::PopupMenu::Options());
     };
 
-    presetSearch.setTextToShowWhenEmpty ("Search presets...", smoove::ui::Palette::textMuted);
-    presetSearch.setFont (juce::Font (juce::FontOptions (11.0f)));
-    presetSearch.setIndents (8, 0);
-    presetSearch.setTitle ("Search presets");
-    presetSearch.setColour (juce::TextEditor::backgroundColourId, smoove::ui::Palette::controlBg);
-    presetSearch.setColour (juce::TextEditor::textColourId, smoove::ui::Palette::textPrimary);
-    presetSearch.setColour (juce::TextEditor::outlineColourId, smoove::ui::Palette::borderSubtle);
-    presetSearch.setColour (juce::TextEditor::focusedOutlineColourId, smoove::ui::Palette::accentTeal);
-    presetSearch.setColour (juce::TextEditor::highlightColourId, smoove::ui::Palette::accentTealDim);
-    presetSearch.onTextChange = [this]
-    {
-        refreshPresetFilter();
-        presetList.updateContent();
-        presetList.deselectAllRows();
-    };
-    browseCard.addAndMakeVisible (presetSearch);
-
-    presetList.setRowHeight (22);
-    presetList.setOutlineThickness (1);
-    presetList.setColour (juce::ListBox::backgroundColourId, smoove::ui::Palette::panelBg);
-    presetList.setColour (juce::ListBox::outlineColourId, smoove::ui::Palette::borderSubtle);
-    browseCard.addAndMakeVisible (presetList);
-
     //== Display / wheels / keyboard =========================================
     content.addAndMakeVisible (logo);
     content.addAndMakeVisible (wavePreview);
     content.addAndMakeVisible (peakMeter);
     content.addAndMakeVisible (tempoReadout);
+    content.addAndMakeVisible (masterVolume);
 
     content.addAndMakeVisible (pitchWheel);
     pitchWheel.onValueChange = [this] { processor.setPitchWheelFromUi ((int) pitchWheel.getValue()); };
@@ -715,34 +685,6 @@ void FMSynthAudioProcessorEditor::applyUiScale (int percent)
     resized();
 }
 
-//==============================================================================
-int FMSynthAudioProcessorEditor::getNumRows()
-{
-    return (int) filteredPresetIndices.size();
-}
-
-int FMSynthAudioProcessorEditor::presetIndexForRow (int row) const
-{
-    return juce::isPositiveAndBelow (row, (int) filteredPresetIndices.size())
-             ? filteredPresetIndices[(size_t) row]
-             : processor.presetManager.getCurrentPresetIndex();
-}
-
-void FMSynthAudioProcessorEditor::refreshPresetFilter()
-{
-    filteredPresetIndices.clear();
-
-    const auto needle = presetSearch.getText().trim();
-
-    for (int index : processor.presetManager.getDisplayOrder())
-    {
-        const auto name = processor.presetManager.getPresetName (index);
-
-        if (needle.isEmpty() || name.containsIgnoreCase (needle))
-            filteredPresetIndices.push_back (index);
-    }
-}
-
 void FMSynthAudioProcessorEditor::addModulationRow (int destIndex, int srcIndex, float depth01)
 {
     const auto& dests = smoove::dsp::modDestinationNames();
@@ -796,34 +738,6 @@ void FMSynthAudioProcessorEditor::updateAddModButtonState()
                                         : "All four modulation rows are in use");
 }
 
-void FMSynthAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g,
-                                                     int width, int height, bool selected)
-{
-    if (row < 0 || row >= getNumRows())
-        return;
-
-    if (selected)
-        g.fillAll (smoove::ui::Palette::accentDim);
-    else
-        g.fillAll (row % 2 == 0 ? smoove::ui::Palette::panelBg
-                               : smoove::ui::Palette::bgDeep);
-
-    g.setColour (selected ? smoove::ui::Palette::accentTeal
-                          : smoove::ui::Palette::textPrimary);
-    g.setFont (juce::Font (juce::FontOptions (11.0f)));
-    g.drawText (processor.presetManager.getPresetName (presetIndexForRow (row)),
-                10, 0, width - 16, height, juce::Justification::centredLeft, true);
-}
-
-void FMSynthAudioProcessorEditor::listBoxItemClicked (int row, const juce::MouseEvent&)
-{
-    if (row < 0 || row >= getNumRows())
-        return;
-
-    processor.setCurrentProgram (presetIndexForRow (row));
-    refreshPresetBox();
-}
-
 //==============================================================================
 void FMSynthAudioProcessorEditor::refreshPresetBox()
 {
@@ -840,16 +754,6 @@ void FMSynthAudioProcessorEditor::refreshPresetBox()
     presetBox.setSelectedId (currentRow + 1, juce::dontSendNotification);
 
     updatingPresetBox = false;
-
-    refreshPresetFilter();
-    presetList.updateContent();
-
-    const int listRow = indexIn (filteredPresetIndices, processor.presetManager.getCurrentPresetIndex());
-
-    if (listRow >= 0)
-        presetList.selectRow (listRow);
-    else
-        presetList.deselectAllRows();
 }
 
 void FMSynthAudioProcessorEditor::showSavePresetDialog()
@@ -932,8 +836,6 @@ void FMSynthAudioProcessorEditor::resized()
     modEnvCard.setBounds (wb.modEnvArea);
     utilCard.setBounds (wb.utilityArea);
 
-    browseCard.setBounds (wb.browserPanel);
-
     ampEnvCard.setBounds (wb.ampEnvArea);
     filterCard.setBounds (wb.filterArea);
     modCard.setBounds (wb.modMatrixArea);
@@ -943,61 +845,68 @@ void FMSynthAudioProcessorEditor::resized()
     {
         auto top = wb.topBar;
 
-        titleArea = top.removeFromLeft (juce::jmax (170, juce::roundToInt (top.getWidth() * 0.16f)));
+        const int barW = top.getWidth();
+        // Below this width the bar controls shrink so the scope keeps its room.
+        const bool compact = barW < 1040;
+
+        titleArea = top.removeFromLeft (juce::jlimit (150, 220, juce::roundToInt (barW * 0.15f)));
         logo.setBounds (titleArea);
         top.removeFromLeft (6);
 
-        const int presetW = juce::jlimit (110, 220, juce::roundToInt (top.getWidth() * 0.18f));
+        const int bpmW = compact ? 76 : 84;
+        bpmArea = top.removeFromRight (bpmW);
+        top.removeFromRight (6);
+
+        // The BPM sits on the first line, the master volume knob below it.
+        tempoReadout.setBounds (bpmArea.removeFromTop (compact ? 12 : 13));
+        masterVolume.setBounds (bpmArea);
+
+        const int meterW = compact ? 38 : juce::jlimit (44, 70, juce::roundToInt (barW * 0.1f));
+        peakMeter.setBounds (top.removeFromRight (meterW));
+        top.removeFromRight (6);
+
+        const int presetW = compact ? 96 : juce::jlimit (110, 220, juce::roundToInt (barW * 0.16f));
         auto presetSlot = top.removeFromLeft (presetW);
         presetBox.setBounds (presetSlot.withSizeKeepingCentre (
             presetW, juce::jmin (presetSlot.getHeight(),
                                  smoove::ui::SmooveLookAndFeel::compactChoiceHeight)));
         top.removeFromLeft (4);
-        prevPreset.setBounds (top.removeFromLeft (24));
+
+        const int arrowW = compact ? 22 : 24;
+        const int saveW  = compact ? 38 : 42;
+        const int delW   = compact ? 34 : 38;
+        const int smallW = compact ? 32 : 36;
+
+        prevPreset.setBounds (top.removeFromLeft (arrowW));
         top.removeFromLeft (2);
-        nextPreset.setBounds (top.removeFromLeft (24));
+        nextPreset.setBounds (top.removeFromLeft (arrowW));
         top.removeFromLeft (2);
-        savePreset.setBounds (top.removeFromLeft (42));
+        savePreset.setBounds (top.removeFromLeft (saveW));
         top.removeFromLeft (2);
-        deletePreset.setBounds (top.removeFromLeft (38));
+        deletePreset.setBounds (top.removeFromLeft (delW));
         top.removeFromLeft (2);
-        groupPreset.setBounds (top.removeFromLeft (36));
+        groupPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (2);
-        initPreset.setBounds (top.removeFromLeft (36));
+        initPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (2);
-        randomPreset.setBounds (top.removeFromLeft (36));
+        randomPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (2);
-        similarPreset.setBounds (top.removeFromLeft (36));
+        similarPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (6);
 
-        uiScaleBox.setBounds (top.removeFromLeft (62).withSizeKeepingCentre (
-            62, juce::jmin (top.getHeight(), smoove::ui::SmooveLookAndFeel::compactChoiceHeight)));
+        const int scaleW = compact ? 56 : 62;
+        uiScaleBox.setBounds (top.removeFromLeft (scaleW).withSizeKeepingCentre (
+            scaleW, juce::jmin (top.getHeight(), smoove::ui::SmooveLookAndFeel::compactChoiceHeight)));
         top.removeFromLeft (4);
 
-        auto tabs = top.removeFromLeft (90);
-        synthTab.setBounds (tabs.removeFromLeft (50).withSizeKeepingCentre (50, 24));
+        const int tabsW = compact ? 84 : 90;
+        auto tabs = top.removeFromLeft (tabsW);
+        synthTab.setBounds (tabs.removeFromLeft (compact ? 46 : 50).withSizeKeepingCentre (compact ? 46 : 50, 24));
         tabs.removeFromLeft (2);
-        fxTab.setBounds (tabs.withSizeKeepingCentre (36, 24));
+        fxTab.setBounds (tabs.withSizeKeepingCentre (compact ? 32 : 36, 24));
         top.removeFromLeft (6);
 
-        bpmArea = top.removeFromRight (84);
-        top.removeFromRight (6);
-
-        const int meterW = juce::jlimit (44, 70, juce::roundToInt (top.getWidth() * 0.1f));
-        peakMeter.setBounds (top.removeFromRight (meterW));
-        top.removeFromRight (6);
-
         wavePreview.setBounds (top.reduced (0, 2));
-
-        tempoReadout.setBounds (bpmArea);
-    }
-
-    //== Browser =============================================================
-    {
-        auto browse = browseCard.getContentBounds();
-        presetSearch.setBounds (browse.removeFromTop (juce::jmin (24, browse.getHeight())));
-        browse.removeFromTop (6);
-        presetList.setBounds (browse);
     }
 
     //== Oscillators =========================================================

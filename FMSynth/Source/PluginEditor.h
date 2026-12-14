@@ -20,7 +20,6 @@
 
 //==============================================================================
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                    private juce::ListBoxModel,
                                     private juce::Timer,
                                     private juce::ChangeListener,
                                     private juce::AudioProcessorValueTreeState::Listener
@@ -369,45 +368,26 @@ private:
 
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds();
-            auto topLine = r.removeFromTop (juce::roundToInt ((float) r.getHeight() * 0.52f));
-
             g.setColour (smoove::ui::Palette::textPrimary);
             g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
             g.drawText ("BPM " + juce::String (proc.getCurrentBpm(), 1),
-                        topLine, juce::Justification::centredRight, false);
-
-            g.setColour (smoove::ui::Palette::textSecondary);
-            g.setFont (juce::Font (juce::FontOptions (10.0f)));
-            g.drawText ("A4 " + juce::String (currentA4(), 1) + " Hz",
-                        r, juce::Justification::centredRight, false);
+                        getLocalBounds(), juce::Justification::centred, false);
         }
 
     private:
-        float currentA4() const
-        {
-            if (auto* p = proc.apvts.getRawParameterValue ("a4_tuning"))
-                return p->load();
-
-            return 440.0f;
-        }
-
         void timerCallback() override
         {
             const auto bpm = proc.getCurrentBpm();
-            const auto a4 = currentA4();
 
-            if (isShowing() && (bpm != lastBpm || a4 != lastA4))
+            if (isShowing() && bpm != lastBpm)
             {
                 lastBpm = bpm;
-                lastA4 = a4;
                 repaint();
             }
         }
 
         FMSynthAudioProcessor& proc;
         double lastBpm = -1.0;
-        float  lastA4  = -1.0f;
     };
 
     struct WavePreview : public juce::Component, private juce::Timer
@@ -706,17 +686,8 @@ private:
         Kind kind;
     };
 
-    //== ListBoxModel: preset browser ========================================
-    int getNumRows() override;
-    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override;
-    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
-
-    /** Maps a browser row to its preset index in the current display order. */
-    int presetIndexForRow (int row) const;
-
     //== Helpers =============================================================
     void refreshPresetBox();
-    void refreshPresetFilter();
     void addModulationRow (int destIndex, int srcIndex, float depth01);
     void updateAddModButtonState();
     void showSavePresetDialog();
@@ -754,7 +725,6 @@ private:
 
     int  uiScalePercent = 100;
 
-    ModuleCard browseCard   { "PRESETS & CONTENT" };
     ModuleCard oscCard      { "OSCILLATORS" };
     ModuleCard fmCard       { "FM MATRIX" };
     ModuleCard lfoCard      { "LFO" };
@@ -796,9 +766,6 @@ private:
     juce::OwnedArray<ParamKnob>   masterKnobs;
 
     juce::ComboBox presetBox;
-    juce::TextEditor presetSearch;
-    std::vector<int> filteredPresetIndices;
-    juce::ListBox presetList { "Presets", this };
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },
                      savePreset { "Save" }, deletePreset { "Del" },
                      groupPreset { "CAT" },
@@ -813,6 +780,7 @@ private:
     WavePreview wavePreview { processor };
     PeakMeter   peakMeter   { processor };
     TempoReadout tempoReadout { processor };
+    ParamKnob masterVolume { processor.apvts, "master_gain", "MASTER", true, false, false };
     ModRowWatcher modRowWatcher;
 
     ParamGraph ampGraph    { processor, ParamGraph::ampEnv };
