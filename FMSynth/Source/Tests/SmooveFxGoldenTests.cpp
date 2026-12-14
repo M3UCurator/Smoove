@@ -282,6 +282,25 @@ namespace
         return atChange <= 1.5f * local + 0.002f;
     }
 
+    /** Magnitude of one frequency over a whole number of cycles (Goertzel). */
+    double toneMagnitude (const float* data, int n, double sampleRate, double frequency)
+    {
+        const double w = 2.0 * juce::MathConstants<double>::pi * frequency / sampleRate;
+        const double coeff = 2.0 * std::cos (w);
+        double s0 = 0.0, s1 = 0.0, s2 = 0.0;
+
+        for (int i = 0; i < n; ++i)
+        {
+            s0 = data[i] + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+
+        const double real = s1 - s2 * std::cos (w);
+        const double imag = s2 * std::sin (w);
+        return std::sqrt (real * real + imag * imag) * 2.0 / (double) n;
+    }
+
     struct Field
     {
         const char* name;
@@ -468,6 +487,85 @@ int main (int argc, char** argv)
         checkCase ("master ceiling",
             [] (auto& p) { p.masterCeiling = -1.0f; },
             [] (auto& p) { p.masterCeiling = -3.0f; });
+    }
+
+    //== Low drive stays clean ===============================================
+    // 2 % drive must be close to a straight wire. 60 % must add real grit.
+    {
+        const double rate = 48000.0;
+        const int numSamples = (int) rate;
+        const int from = numSamples / 2;
+
+        auto harmonicRatio = [&] (float drivePercent)
+        {
+            smoove::dsp::FxChainParams p;
+            p.gritOn = true;
+            p.gritDrive = drivePercent;
+            p.gritTone = 0.0f;
+            p.gritLowCut = 20.0f;
+            p.chorusOn = false;
+            p.chorusMix = 0.0f;
+            p.delayOn = false;
+            p.delayMix = 0.0f;
+            p.masterGain = 0.0f;
+            p.masterMode = 0;
+            p.masterCeiling = 0.0f;
+
+            juce::AudioBuffer<float> buffer (2, numSamples);
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const double t = (double) i / rate;
+                const float v = 0.25f * (float) std::sin (
+                    2.0 * juce::MathConstants<double>::pi * 220.0 * t);
+
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+
+            smoove::dsp::FxChain chain;
+            chain.prepare (rate, blockSize);
+
+            juce::AudioBuffer<float> block (2, blockSize);
+
+            for (int start = 0; start < numSamples; start += blockSize)
+            {
+                const int n = juce::jmin (blockSize, numSamples - start);
+
+                for (int ch = 0; ch < 2; ++ch)
+                    block.copyFrom (ch, 0, buffer, ch, start, n);
+
+                chain.process (block, p, 0.0f);
+
+                for (int ch = 0; ch < 2; ++ch)
+                    buffer.copyFrom (ch, start, block, ch, 0, n);
+            }
+
+            const auto* data = buffer.getReadPointer (0);
+            const int n = numSamples - from;
+            const double fundamental = toneMagnitude (data + from, n, rate, 220.0);
+            const double third = toneMagnitude (data + from, n, rate, 660.0);
+            const double fifth = toneMagnitude (data + from, n, rate, 1100.0);
+
+            return fundamental > 1.0e-9 ? (third + fifth) / fundamental : 1.0;
+        };
+
+        const double subtle = harmonicRatio (2.0f);
+        const double heavy  = harmonicRatio (60.0f);
+
+        std::printf ("drive harmonics: 2%% %.4f, 60%% %.4f\n", subtle, heavy);
+
+        if (subtle > 0.01)
+        {
+            std::printf ("FAIL 2%% drive is not clean: harmonics %.4f\n", subtle);
+            ++failures;
+        }
+
+        if (heavy < 0.03 || heavy < subtle * 5.0)
+        {
+            std::printf ("FAIL 60%% drive adds too little grit: harmonics %.4f\n", heavy);
+            ++failures;
+        }
     }
 
     if (failures == 0)

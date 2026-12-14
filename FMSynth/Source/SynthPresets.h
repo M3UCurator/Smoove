@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
+#include <cmath>
 
 namespace SynthPresets
 {
@@ -639,7 +640,9 @@ namespace SynthPresets
         // 0..1 patch fields are scaled here, not inside the DSP.
         setParam ("chorus_mix",  p.chorusMix * 100.0f);
         setParam ("chorus_on",   p.chorusMix > 0.001f ? 1.0f : 0.0f);
-        setParam ("grit_drive",  p.drive * 100.0f);
+        // The shaper uses a square drive curve now. Take the square root of
+        // the patch value so a factory patch keeps the grit it had before.
+        setParam ("grit_drive",  100.0f * std::sqrt (juce::jlimit (0.0f, 1.0f, p.drive)));
         setParam ("grit_on",     p.drive > 0.001f ? 1.0f : 0.0f);
 
         // Every stage the patch does not name goes back to its default, so a

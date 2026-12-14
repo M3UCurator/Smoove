@@ -201,9 +201,10 @@ namespace smoove::dsp
                         const float lowGain  = gritToneLowSmoothed.getNextValue();
                         const float highGain = gritToneHighSmoothed.getNextValue();
 
-                        // Drive pre-gain 1..8. The 1/sqrt(pre) makeup keeps
-                        // the small-signal level close to unity.
-                        const float preGain = 1.0f + driveNow * 7.0f;
+                        // Drive pre-gain 1..8 on a square curve, so the first
+                        // part of the knob stays almost clean. The 1/sqrt(pre)
+                        // makeup keeps the small-signal level close to unity.
+                        const float preGain = 1.0f + driveNow * driveNow * 7.0f;
                         const float makeup  = 1.0f / std::sqrt (preGain);
 
                         const float inL = left[i];
