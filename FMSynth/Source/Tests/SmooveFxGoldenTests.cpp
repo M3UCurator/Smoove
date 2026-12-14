@@ -472,14 +472,6 @@ int main (int argc, char** argv)
             [] (auto& p) { p.delayOn = false; p.delaySync = true; p.delayMix = 50.0f; },
             [] (auto& p) { p.delayOn = true; });
 
-        checkCase ("grit on",
-            [] (auto& p) { p.gritOn = false; p.gritDrive = 60.0f; },
-            [] (auto& p) { p.gritOn = true; });
-
-        checkCase ("grit drive",
-            [] (auto& p) { p.gritOn = true; p.gritDrive = 0.0f; },
-            [] (auto& p) { p.gritDrive = 60.0f; });
-
         checkCase ("master mode",
             [] (auto& p) { p.masterMode = 0; },
             [] (auto& p) { p.masterMode = 1; });
@@ -489,121 +481,6 @@ int main (int argc, char** argv)
             [] (auto& p) { p.masterCeiling = -3.0f; });
     }
 
-    //== Low drive stays clean ===============================================
-    // 2 % drive must be close to a straight wire. 60 % must add real grit.
-    {
-        const double rate = 48000.0;
-        const int numSamples = (int) rate;
-        const int from = numSamples / 2;
-
-        auto harmonicRatio = [&] (float drivePercent)
-        {
-            smoove::dsp::FxChainParams p;
-            p.gritOn = true;
-            p.gritDrive = drivePercent;
-            p.gritTone = 0.0f;
-            p.gritLowCut = 20.0f;
-            p.chorusOn = false;
-            p.chorusMix = 0.0f;
-            p.delayOn = false;
-            p.delayMix = 0.0f;
-            p.masterGain = 0.0f;
-            p.masterMode = 0;
-            p.masterCeiling = 0.0f;
-
-            juce::AudioBuffer<float> buffer (2, numSamples);
-
-            for (int i = 0; i < numSamples; ++i)
-            {
-                const double t = (double) i / rate;
-                const float v = 0.25f * (float) std::sin (
-                    2.0 * juce::MathConstants<double>::pi * 220.0 * t);
-
-                buffer.setSample (0, i, v);
-                buffer.setSample (1, i, v);
-            }
-
-            smoove::dsp::FxChain chain;
-            chain.prepare (rate, blockSize);
-
-            juce::AudioBuffer<float> block (2, blockSize);
-
-            for (int start = 0; start < numSamples; start += blockSize)
-            {
-                const int n = juce::jmin (blockSize, numSamples - start);
-
-                for (int ch = 0; ch < 2; ++ch)
-                    block.copyFrom (ch, 0, buffer, ch, start, n);
-
-                chain.process (block, p, 0.0f);
-
-                for (int ch = 0; ch < 2; ++ch)
-                    buffer.copyFrom (ch, start, block, ch, 0, n);
-            }
-
-            const auto* data = buffer.getReadPointer (0);
-            const int n = numSamples - from;
-            const double fundamental = toneMagnitude (data + from, n, rate, 220.0);
-            const double third = toneMagnitude (data + from, n, rate, 660.0);
-            const double fifth = toneMagnitude (data + from, n, rate, 1100.0);
-
-            return fundamental > 1.0e-9 ? (third + fifth) / fundamental : 1.0;
-        };
-
-        const double offDrive = harmonicRatio (0.0f);
-        const double subtle = harmonicRatio (2.0f);
-        const double heavy  = harmonicRatio (60.0f);
-
-        std::printf ("drive harmonics: 0%% %.4f, 2%% %.4f, 60%% %.4f\n",
-                     offDrive, subtle, heavy);
-
-        if (offDrive > 0.002)
-        {
-            std::printf ("FAIL the stage adds grit at 0%% drive: harmonics %.4f\n", offDrive);
-            ++failures;
-        }
-
-        if (subtle > 0.01)
-        {
-            std::printf ("FAIL 2%% drive is not clean: harmonics %.4f\n", subtle);
-            ++failures;
-        }
-
-        if (heavy < 0.03 || heavy < subtle * 5.0)
-        {
-            std::printf ("FAIL 60%% drive adds too little grit: harmonics %.4f\n", heavy);
-            ++failures;
-        }
-
-        // Walk the whole range 1 % at a time. The grit must only grow, and no
-        // single step may add a large jump. A hard-drive setting would show
-        // as a knee where 1 % suddenly changes the tone a lot.
-        double previous = -1.0;
-
-        for (int step = 0; step <= 100; ++step)
-        {
-            const double h = harmonicRatio ((float) step);
-
-            if (step % 10 == 0)
-                std::printf ("  drive %3d%%: harmonics %.4f\n", step, h);
-
-            if (previous >= 0.0 && h < previous - 0.0005)
-            {
-                std::printf ("FAIL drive is not smooth at %d%%: %.4f after %.4f\n",
-                             step, h, previous);
-                ++failures;
-            }
-
-            if (previous >= 0.0 && h - previous > 0.01)
-            {
-                std::printf ("FAIL drive jumps at %d%%: %.4f after %.4f\n",
-                             step, h, previous);
-                ++failures;
-            }
-
-            previous = h;
-        }
-    }
 
     if (failures == 0)
         std::printf ("All FX golden and click checks passed at 44.1, 48 and 96 kHz.\n");

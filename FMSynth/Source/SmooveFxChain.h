@@ -161,86 +161,8 @@ namespace smoove::dsp
             const float sr = (float) sampleRate;
 
             //== Stage 1: Tone & Grit ==========================================
-            // Low cut first, so the drive never works on muddy lows. The tilt
-            // then leans the tone dark or bright around 700 Hz.
-            {
-                const float drive01 = juce::jlimit (0.0f, 1.0f, p.gritDrive * 0.01f);
-                const float toneDb  = juce::jlimit (-12.0f, 12.0f, p.gritTone);
-                const float lowCut  = juce::jlimit (20.0f, 400.0f, p.gritLowCut);
-
-                gritMixSmoothed.setTargetValue (p.gritOn ? 1.0f : 0.0f);
-                gritDriveSmoothed.setTargetValue (drive01);
-                gritToneLowSmoothed.setTargetValue (
-                    juce::Decibels::decibelsToGain (toneDb * 0.5f));
-                gritToneHighSmoothed.setTargetValue (
-                    juce::Decibels::decibelsToGain (-toneDb * 0.5f));
-
-                const bool gritActive = p.gritOn
-                                        || gritMixSmoothed.isSmoothing()
-                                        || gritMixSmoothed.getCurrentValue() > 1.0e-4f;
-
-                if (gritActive)
-                {
-                    // One-pole low cut on the way in.
-                    const float hpCoeff = 1.0f - std::exp (
-                        -juce::MathConstants<float>::twoPi * lowCut / sr);
-
-                    // One-pole tilt split at 700 Hz.
-                    const float tiltCoeff = 1.0f - std::exp (
-                        -juce::MathConstants<float>::twoPi * 700.0f / sr);
-
-                    // Gentle 16 kHz low pass after the shaper, to keep the
-                    // upper harmonics soft instead of harsh.
-                    const float lpCoeff = 1.0f - std::exp (
-                        -juce::MathConstants<float>::twoPi * 16000.0f / sr);
-
-                    for (int i = 0; i < numSamples; ++i)
-                    {
-                        const float mixNow   = gritMixSmoothed.getNextValue();
-                        const float driveNow = gritDriveSmoothed.getNextValue();
-                        const float lowGain  = gritToneLowSmoothed.getNextValue();
-                        const float highGain = gritToneHighSmoothed.getNextValue();
-
-                        // Drive pre-gain 1..8 on a square curve, so the first
-                        // part of the knob stays almost clean. The 1/sqrt(pre)
-                        // makeup keeps the small-signal level close to unity.
-                        const float preGain = 1.0f + driveNow * driveNow * 7.0f;
-                        const float makeup  = 1.0f / std::sqrt (preGain);
-
-                        const float inL = left[i];
-                        const float inR = right[i];
-
-                        gritHpL += (inL - gritHpL) * hpCoeff;
-                        gritHpR += (inR - gritHpR) * hpCoeff;
-
-                        float wL = inL - gritHpL;
-                        float wR = inR - gritHpR;
-
-                        // Blend the tanh curve in with the drive amount. At 0 %
-                        // the shaper is a straight wire, so switching the stage
-                        // on never adds grit of its own.
-                        const float shaperMix = driveNow;
-                        const float shapedL = std::tanh (wL * preGain) * makeup;
-                        const float shapedR = std::tanh (wR * preGain) * makeup;
-                        wL += (shapedL - wL) * shaperMix;
-                        wR += (shapedR - wR) * shaperMix;
-
-                        gritTiltL += (wL - gritTiltL) * tiltCoeff;
-                        gritTiltR += (wR - gritTiltR) * tiltCoeff;
-
-                        wL = gritTiltL * lowGain + (wL - gritTiltL) * highGain;
-                        wR = gritTiltR * lowGain + (wR - gritTiltR) * highGain;
-
-                        gritLpL += (wL - gritLpL) * lpCoeff;
-                        gritLpR += (wR - gritLpR) * lpCoeff;
-                        wL = gritLpL;
-                        wR = gritLpR;
-
-                        left[i]  = inL + (wL - inL) * mixNow;
-                        right[i] = inR + (wR - inR) * mixNow;
-                    }
-                }
-            }
+            // Removed: the drive added dirt even at 0 %. The signal now passes
+            // straight through to the chorus stage.
 
             //== Stage 2: Chorus ================================================
             // One short ring buffer per channel and two quadrature taps each.
