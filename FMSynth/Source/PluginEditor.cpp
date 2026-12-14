@@ -271,6 +271,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob ("amp_decay", "DECAY", ampKnobs, ampEnvCard);
     addKnob ("amp_sustain", "SUSTAIN", ampKnobs, ampEnvCard);
     addKnob ("amp_release", "RELEASE", ampKnobs, ampEnvCard);
+    addKnob ("declick_time", "DECLICK", ampKnobs, ampEnvCard);
 
     addKnob ("mod_attack", "ATTACK", modKnobs, modEnvCard);
     addKnob ("mod_decay", "DECAY", modKnobs, modEnvCard);
@@ -1015,9 +1016,9 @@ void FMSynthAudioProcessorEditor::resized()
         inner.removeFromBottom (4);
 
         auto knobRow = inner;
-        const int knobW = knobRow.getWidth() / 4;
+        const int knobW = knobRow.getWidth() / 5;
 
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
             ampKnobs[i]->setBounds (knobRow.removeFromLeft (knobW).reduced (1, 0));
 
         ampGraph.setBounds (graphArea.reduced (2, 2));

@@ -65,6 +65,7 @@ void SynthVoice::cacheParameters (juce::AudioProcessorValueTreeState& apvts)
     params.modDest      = p ("mod_dest");
     params.modDestAmt   = p ("mod_dest_amt");
     params.a4Tuning     = p ("a4_tuning");
+    params.declickTime  = p ("declick_time");
 
     modMatrix.cacheParameters (apvts);
 }
@@ -179,6 +180,17 @@ void SynthVoice::primeSmoothers()
     declickGainSmoothed.setTargetValue (1.0f);
     ampLevelModSmoothed.setCurrentAndTargetValue (1.0f);
     filterTypeGainSmoothed.setCurrentAndTargetValue (1.0f);
+
+    const float declickMs = (params.declickTime != nullptr) ? params.declickTime->load() : 3.0f;
+    if (declickMs <= 0.0f)
+        declickGainSmoothed.setCurrentAndTargetValue (1.0f);
+    else
+    {
+        declickGainSmoothed.reset (sampleRate, juce::jmax (0.0005, (double) declickMs * 0.001));
+        declickGainSmoothed.setCurrentAndTargetValue (0.0f);
+        declickGainSmoothed.setTargetValue (1.0f);
+    }
+
     resonanceSmoothed.setCurrentAndTargetValue (
         juce::jlimit (0.0f, 0.98f, load (params.filterRes, 0.15f)));
 

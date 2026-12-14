@@ -150,6 +150,9 @@ namespace smoove::params
 
         addBool  ("auto_gain", "Auto Gain", true);
 
+        // Declick fade-in time for the combined oscillator output. 0 disables it.
+        addFloat ("declick_time", "Declick", makeRange (0.0f, 50.0f), 3.0f, "ms");
+
         //== Four-stage FX chain: tone & grit, chorus, delay, master polish ======
         smoove::params::addFxParameters (layout);
 

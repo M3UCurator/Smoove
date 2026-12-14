@@ -66,6 +66,9 @@ struct ValueFormat
         if (paramId == "glide_time")
             return Kind::milliseconds;
 
+        if (paramId == "declick_time")
+            return Kind::milliseconds;
+
         if (paramId == "unison_detune")
             return Kind::cents;
 
