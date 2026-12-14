@@ -63,10 +63,6 @@ namespace
 
     void applyFullFx (smoove::dsp::FxChainParams& p)
     {
-        p.gritOn = true;
-        p.gritTone = 4.0f;
-        p.gritLowCut = 120.0f;
-
         p.chorusOn = true;
         p.chorusRate = 1.1f;
         p.chorusDepth = 45.0f;
@@ -87,7 +83,6 @@ namespace
 
     void applyBypassFx (smoove::dsp::FxChainParams& p)
     {
-        p.gritOn = false;
         p.chorusOn = false;
         p.chorusMix = 0.0f;
         p.delayOn = false;
@@ -338,6 +333,22 @@ int main (int argc, char** argv)
     smoove::dsp::FxChainParams bypass;
     applyBypassFx (bypass);
 
+    smoove::dsp::FxChainParams eqpan;
+    eqpan.eqPanOn = true;
+    eqpan.eqPanFreq = 2500.0f;
+    eqpan.eqPanLevel = 6.0f;
+    eqpan.eqPanQ = 2.0f;
+    eqpan.eqPanTone = -4.0f;
+    eqpan.eqPanPan = 0.4f;
+    eqpan.eqPanWidth = 0.8f;
+    eqpan.chorusOn = false;
+    eqpan.chorusMix = 0.0f;
+    eqpan.delayOn = false;
+    eqpan.delayMix = 0.0f;
+    eqpan.masterGain = -6.0f;
+    eqpan.masterMode = 0;
+    eqpan.masterCeiling = 0.0f;
+
     struct Result
     {
         int rate;
@@ -351,6 +362,7 @@ int main (int argc, char** argv)
     {
         results.push_back ({ (int) rate, "full",   render (full, rate) });
         results.push_back ({ (int) rate, "bypass", render (bypass, rate) });
+        results.push_back ({ (int) rate, "eqpan",  render (eqpan, rate) });
     }
 
     if (writeMode)
@@ -477,6 +489,34 @@ int main (int argc, char** argv)
         checkCase ("master ceiling",
             [] (auto& p) { p.masterCeiling = -1.0f; },
             [] (auto& p) { p.masterCeiling = -3.0f; });
+
+        checkCase ("eq pan freq",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanFreq = 1000.0f; },
+            [] (auto& p) { p.eqPanFreq = 4000.0f; });
+
+        checkCase ("eq pan level",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanLevel = 0.0f; },
+            [] (auto& p) { p.eqPanLevel = 12.0f; });
+
+        checkCase ("eq pan q",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanQ = 1.0f; },
+            [] (auto& p) { p.eqPanQ = 5.0f; });
+
+        checkCase ("eq pan tone",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanTone = 0.0f; },
+            [] (auto& p) { p.eqPanTone = 6.0f; });
+
+        checkCase ("eq pan pan",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanPan = 0.0f; },
+            [] (auto& p) { p.eqPanPan = 0.8f; });
+
+        checkCase ("eq pan width",
+            [] (auto& p) { p.eqPanOn = true; p.eqPanWidth = 0.5f; },
+            [] (auto& p) { p.eqPanWidth = 1.0f; });
+
+        checkCase ("eq pan on",
+            [] (auto& p) { p.eqPanOn = false; },
+            [] (auto& p) { p.eqPanOn = true; });
     }
 
 

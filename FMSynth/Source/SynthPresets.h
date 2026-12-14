@@ -640,12 +640,9 @@ namespace SynthPresets
         // 0..1 patch fields are scaled here, not inside the DSP.
         setParam ("chorus_mix",  p.chorusMix * 100.0f);
         setParam ("chorus_on",   p.chorusMix > 0.001f ? 1.0f : 0.0f);
-        setParam ("grit_on",     p.drive > 0.001f ? 1.0f : 0.0f);
 
         // Every stage the patch does not name goes back to its default, so a
         // factory patch sounds the same no matter which patch came before it.
-        setParam ("grit_tone",     0.0f);
-        setParam ("grit_low_cut",  80.0f);
         setParam ("chorus_rate",   0.8f);
         setParam ("chorus_depth",  35.0f);
         setParam ("delay_on",          0.0f);

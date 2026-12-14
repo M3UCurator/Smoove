@@ -42,10 +42,7 @@ struct ValueFormat
         if (paramId == "filter_cutoff")
             return Kind::cutoff;
 
-        if (paramId == "grit_low_cut")
-            return Kind::cutoff;
-
-        if (paramId == "grit_tone" || paramId == "master_gain" || paramId == "master_ceiling")
+        if (paramId == "master_gain" || paramId == "master_ceiling")
             return Kind::decibels;
 
         if (paramId == "lfo_rate" || paramId == "chorus_rate" || paramId == "a4_tuning")

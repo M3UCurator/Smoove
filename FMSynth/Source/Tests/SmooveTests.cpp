@@ -525,10 +525,7 @@ namespace
                        && between ("amp_sustain", 0.0f, 100.0f)
                        && between ("amp_release", 1.0f, 8000.0f)
                        && between ("chorus_mix", 0.0f, 100.0f)
-                       && between ("chorus_depth", 0.0f, 100.0f)
-                       
-                       && between ("grit_tone", -12.0f, 12.0f)
-                       && between ("grit_low_cut", 20.0f, 400.0f);
+                       && between ("chorus_depth", 0.0f, 100.0f);
 
             const auto valueMessage = juce::String ("preset values in range: ") + label;
             check (valuesOk, valueMessage.toRawUTF8());
@@ -603,8 +600,6 @@ int main()
     check (Format::kindForParameter ("mod_attack") == Kind::seconds, "kind mod attack");
     check (Format::kindForParameter ("osc2_fine") == Kind::cents, "kind fine");
     check (Format::kindForParameter ("master_gain") == Kind::decibels, "kind gain");
-    check (Format::kindForParameter ("grit_tone") == Kind::decibels, "kind grit tone");
-    check (Format::kindForParameter ("grit_low_cut") == Kind::cutoff, "kind grit low cut");
     check (Format::kindForParameter ("delay_time") == Kind::milliseconds, "kind delay time");
     check (Format::kindForParameter ("chorus_rate") == Kind::rate, "kind chorus rate");
     check (Format::kindForParameter ("chorus_depth") == Kind::percent100, "kind chorus depth");

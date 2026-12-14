@@ -154,7 +154,7 @@ namespace smoove::params
         // Declick fade-in time for the combined oscillator output. 0 disables it.
         addFloat ("declick_time", "Declick", makeRange (0.0f, 50.0f), 3.0f, "ms");
 
-        //== Four-stage FX chain: tone & grit, chorus, delay, master polish ======
+        //== Four-stage FX chain: equalizer / pan, chorus, delay, master polish =
         smoove::params::addFxParameters (layout);
 
         //== Equalizer / Pan stage ============================================

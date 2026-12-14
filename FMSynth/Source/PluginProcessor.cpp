@@ -38,29 +38,6 @@ namespace
     void migrateOldFxState (juce::AudioProcessorValueTreeState& apvts,
                             const juce::ValueTree& tree)
     {
-        //== Stage 1: Tone & Grit ==========================================
-        {
-            float satType = 0.0f, satDrive = 0.0f, satTone = 0.5f, eqBypass = 1.0f;
-
-            const bool hasSatType  = readSavedFxParam (tree, "satType", satType);
-            const bool hasDrive    = readSavedFxParam (tree, "satDrive", satDrive);
-            const bool hasTone     = readSavedFxParam (tree, "satTone", satTone);
-            const bool hasEqBypass = readSavedFxParam (tree, "eqBypass", eqBypass);
-
-            // The old tone control blended a low pass and a high pass; 0.5 was
-            // flat. Map that blend onto the -12..+12 dB tilt.
-            if (hasTone)
-                applyFxParam (apvts, "grit_tone",
-                              juce::jlimit (-12.0f, 12.0f, (satTone - 0.5f) * 24.0f));
-
-            const bool satActive = hasSatType && satType > 0.5f
-                                     && (! hasDrive || satDrive > 0.001f);
-            const bool eqActive = hasEqBypass && eqBypass < 0.5f;
-
-            if (satActive || eqActive)
-                applyFxParam (apvts, "grit_on", 1.0f);
-        }
-
         //== Stage 2: Chorus ===============================================
         {
             float voices = 0.0f, mix = 0.0f, rate = 0.8f, depth = 0.35f;
@@ -187,7 +164,7 @@ void FMSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     synthBuffer.setSize (2, juce::jmax (samplesPerBlock, 1024), false, true, false);
 
-    fxChain.prepare (sampleRate, samplesPerBlock);
+    fxChain.prepare (sampleRate, juce::jmax (samplesPerBlock, 1024));
     autoGain.prepare (sampleRate);
 
     mergedMidi.clear();
@@ -335,11 +312,6 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     smoove::dsp::FxChainParams fxParams;
 
-    // Stage 1: Tone & Grit
-    fxParams.gritOn     = param ("grit_on") > 0.5f;
-    fxParams.gritTone   = param ("grit_tone");
-    fxParams.gritLowCut = param ("grit_low_cut");
-
     fxParams.eqPanOn    = param ("eqPanEnabled") > 0.5f;
     fxParams.eqPanFreq  = param ("eqPanFreq");
     fxParams.eqPanLevel = param ("eqPanLevel");
@@ -369,7 +341,10 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     fxParams.masterCeiling = param ("master_ceiling");
     fxParams.bpm           = bpm;
 
-    fxChain.process (synthBuffer, fxParams, fxMixMod);
+    // Process only the valid samples: synthBuffer may be larger than this block,
+    // and the tail would otherwise carry stale data through the FX chain.
+    juce::AudioBuffer<float> fxBuffer (synthBuffer.getArrayOfWritePointers(), 2, numSamples);
+    fxChain.process (fxBuffer, fxParams, fxMixMod);
 
     // Copy the processed synth signal to the host buffer and meter it.
     const float peakL = fxChain.getPeakLeft();
@@ -518,9 +493,9 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
         return;
 
     // A session saved before the four-stage FX chain holds the old parameter
-    // IDs and no grit_on. replaceState adds grit_on with its default value, so
-    // check for the old state before the swap, then move its values over.
-    const bool hasOldFxState = ! tree.getChildWithProperty ("id", "grit_on").isValid();
+    // IDs and no chorus_on. replaceState adds chorus_on with its default value,
+    // so check for the old state before the swap, then move its values over.
+    const bool hasOldFxState = ! tree.getChildWithProperty ("id", "chorus_on").isValid();
 
     // Keep the saved values as they were written. replaceState clamps them to
     // the current ranges, so reading them back from the live tree would turn

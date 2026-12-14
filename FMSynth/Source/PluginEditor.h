@@ -782,8 +782,6 @@ private:
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
     juce::OwnedArray<ParamChoice> unisonChoice;
     juce::OwnedArray<ParamKnob>   macroKnobs;
-    juce::OwnedArray<ParamToggle> gritToggles;
-    juce::OwnedArray<ParamKnob>   gritKnobs;
     juce::OwnedArray<ParamToggle> chorusToggles;
     juce::OwnedArray<ParamKnob>   chorusKnobs;
     juce::OwnedArray<ParamToggle> delayToggles;

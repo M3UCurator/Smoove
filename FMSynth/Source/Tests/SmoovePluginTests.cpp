@@ -242,7 +242,6 @@ int main()
             auto tree = juce::ValueTree::fromXml (*xml);
 
             const juce::StringArray newFxIds {
-                                 "grit_on", "grit_tone", "grit_low_cut",
                 "chorus_on", "chorus_rate", "chorus_depth", "chorus_mix",
                 "delay_on", "delay_sync", "delay_div", "delay_time",
                 "delay_feedback", "delay_mix", "delay_ping_pong",
@@ -295,11 +294,6 @@ int main()
         FMSynthAudioProcessor reopened;
         reopened.setStateInformation (oldState.getData(), (int) oldState.getSize());
 
-        check (juce::roundToInt (parameterValue (reopened, "grit_on")) == 1,
-               "old saturation switches Tone & Grit on");
-        check (near (parameterValue (reopened, "grit_tone"), -6.0f, 0.2f),
-               "old saturation tone maps to the tilt");
-
         check (juce::roundToInt (parameterValue (reopened, "chorus_on")) == 1,
                "old chorus voices switch Chorus on");
         check (near (parameterValue (reopened, "chorus_mix"), 40.0f, 0.2f),
@@ -335,7 +329,6 @@ int main()
     //== A new session keeps its own FX values ==============================
     {
         FMSynthAudioProcessor original;
-        setParameter (original, "grit_tone", 3.0f);
         setParameter (original, "chorus_mix", 12.0f);
         setParameter (original, "delay_div", 3.0f);
         setParameter (original, "master_ceiling", -2.5f);
@@ -347,8 +340,6 @@ int main()
         FMSynthAudioProcessor reopened;
         reopened.setStateInformation (state.getData(), (int) state.getSize());
 
-        check (near (parameterValue (reopened, "grit_tone"), 3.0f, 0.2f),
-               "a new session keeps its grit tone");
         check (near (parameterValue (reopened, "chorus_mix"), 12.0f, 0.2f),
                "a new session keeps its chorus mix");
         check (juce::roundToInt (parameterValue (reopened, "delay_div")) == 3,

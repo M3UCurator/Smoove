@@ -19,10 +19,6 @@ namespace smoove::dsp
         dB, and the low cut is Hz. */
     struct FxChainParams
     {
-        bool  gritOn = false;
-        float gritTone = 0.0f;         // -12..+12 dB tilt
-        float gritLowCut = 80.0f;      // 20..400 Hz
-
         // Equalizer / Pan stage
         bool  eqPanOn = true;
         float eqPanFreq = 1000.0f;
@@ -51,7 +47,7 @@ namespace smoove::dsp
     };
 
     //==========================================================================
-    /** Tone & Grit -> Chorus -> Delay -> Master Polish, in that order.
+    /** Equalizer / Pan -> Chorus -> Delay -> Master Polish, in that order.
 
         The voice produces the input; this class only processes audio. Every
         buffer is sized in prepare(), so the audio thread allocates nothing.
@@ -80,10 +76,6 @@ namespace smoove::dsp
             delaySize = (int) (sampleRate * 2.0) + 8;
             delayBufL.assign ((size_t) delaySize, 0.0f);
             delayBufR.assign ((size_t) delaySize, 0.0f);
-
-            gritMixSmoothed.reset       (sampleRate, 0.02);
-            gritToneLowSmoothed.reset   (sampleRate, 0.02);
-            gritToneHighSmoothed.reset  (sampleRate, 0.02);
 
             chorusMixSmoothed.reset     (sampleRate, 0.02);
             chorusDepthSmoothed.reset   (sampleRate, 0.02);
@@ -119,10 +111,6 @@ namespace smoove::dsp
             std::fill (delayBufR.begin(), delayBufR.end(), 0.0f);
             delayWrite = 0;
             delayDampL = delayDampR = 0.0f;
-
-            gritHpL = gritHpR = 0.0f;
-            gritTiltL = gritTiltR = 0.0f;
-            gritLpL = gritLpR = 0.0f;
 
             eqPan.reset();
 
@@ -417,12 +405,6 @@ namespace smoove::dsp
         /** Starts every smoother at the value the first block will hear. */
         void prime (const FxChainParams& p) noexcept
         {
-            gritMixSmoothed.setCurrentAndTargetValue (p.gritOn ? 1.0f : 0.0f);
-            gritToneLowSmoothed.setCurrentAndTargetValue (
-                juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, 12.0f, p.gritTone) * 0.5f));
-            gritToneHighSmoothed.setCurrentAndTargetValue (
-                juce::Decibels::decibelsToGain (-juce::jlimit (-12.0f, 12.0f, p.gritTone) * 0.5f));
-
             chorusMixSmoothed.setCurrentAndTargetValue (
                 p.chorusOn ? juce::jlimit (0.0f, 1.0f, p.chorusMix * 0.01f) : 0.0f);
             chorusDepthSmoothed.setCurrentAndTargetValue (
@@ -470,17 +452,9 @@ namespace smoove::dsp
         int delaySize = 0, delayWrite = 0;
         float delayDampL = 0.0f, delayDampR = 0.0f;
 
-        // Tone & Grit state.
-        float gritHpL = 0.0f, gritHpR = 0.0f;
-        float gritTiltL = 0.0f, gritTiltR = 0.0f;
-        float gritLpL = 0.0f, gritLpR = 0.0f;
-
         float limiterGain = 1.0f;
 
         smoove::dsp::EqualizerPan eqPan;
-
-        juce::SmoothedValue<float> gritMixSmoothed;
-        juce::SmoothedValue<float> gritToneLowSmoothed, gritToneHighSmoothed;
 
         juce::SmoothedValue<float> chorusMixSmoothed, chorusDepthSmoothed;
 
