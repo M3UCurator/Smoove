@@ -201,10 +201,10 @@ private:
             juce::Decibels::decibelsToGain(toneDb));
 
         for (auto& eq : eqFilters)
-            if (eq != nullptr) *eq->coefficients = *eqCoeffs;
+            if (eq != nullptr) eq->coefficients = eqCoeffs;
 
         for (auto& tone : toneFilters)
-            if (tone != nullptr) *tone->coefficients = *toneCoeffs;
+            if (tone != nullptr) tone->coefficients = toneCoeffs;
     }
 
     double sampleRate = 44100.0;
@@ -280,7 +280,7 @@ public:
 
             slot.label.setText(labels[i], juce::dontSendNotification);
             slot.label.setJustificationType(juce::Justification::centred);
-            slot.label.setFont(juce::Font(9.5f, juce::Font::bold));
+            slot.label.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
             slot.label.setColour(juce::Label::textColourId, juce::Colour(0xff93a4b8));
             addAndMakeVisible(slot.label);
 
@@ -324,7 +324,7 @@ public:
         g.fillEllipse(header.getX() + 10.0f, header.getY() + 9.5f, 5.0f, 5.0f);
 
         g.setColour(juce::Colour(0xffe6edf5));
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
         g.drawText("Equalizer / Pan",
                    juce::Rectangle<int>(juce::roundToInt(header.getX() + 21.0f),
                                         juce::roundToInt(header.getY() + 4.0f),

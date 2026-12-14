@@ -97,7 +97,9 @@ namespace smoove::dsp
             clipBlendSmoothed.reset     (sampleRate, 0.02);
 
             {
-                juce::dsp::ProcessSpec spec { sampleRate, (double) maxBlock, 2 };
+                juce::dsp::ProcessSpec spec { sampleRate,
+                                             static_cast<juce::uint32> (maxBlock),
+                                             2u };
                 eqPan.prepare (spec);
             }
 
