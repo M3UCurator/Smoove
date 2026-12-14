@@ -11,7 +11,7 @@
 #include "PluginProcessor.h"
 #include "SmooveFormat.h"
 #include "SmooveLayout.h"
-#include "EqualizerPan.h"
+#include "EqualizerPanCard.h"
 #include "SmooveLookAndFeel.h"
 #include "ModMatrixCard.h"
 
