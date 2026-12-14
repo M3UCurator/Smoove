@@ -761,7 +761,7 @@ private:
     ModuleCard modCard      { "MOD MATRIX" };
 
     ModuleCard fxBanner     { "FX CHAIN & SIGNAL PATH",
-                              "CHORUS  ->  DELAY  ->  MASTER POLISH" };
+                              "TONE & GRIT  ->  CHORUS  ->  DELAY  ->  MASTER POLISH" };
     ModuleCard gritCard     { "TONE & GRIT", "Warmth & Low Cut" };
     ModuleCard chorusCard   { "CHORUS", "Stereo Modulation" };
     ModuleCard delayCard    { "DELAY", "Rhythm & Ambience" };

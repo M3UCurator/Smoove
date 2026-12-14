@@ -71,7 +71,7 @@ struct ValueFormat
 
         // Percent controls that store 0..100, not 0..1.
         if (paramId == "vel_sens" || paramId == "amp_sustain"
-             || paramId == "grit_drive" || paramId == "chorus_depth"
+             || paramId == "chorus_depth"
              || paramId == "chorus_mix" || paramId == "delay_feedback" || paramId == "delay_mix")
             return Kind::percent100;
 

@@ -19,7 +19,6 @@ namespace smoove::dsp
     struct FxChainParams
     {
         bool  gritOn = false;
-        float gritDrive = 25.0f;       // 0..100 %
         float gritTone = 0.0f;         // -12..+12 dB tilt
         float gritLowCut = 80.0f;      // 20..400 Hz
 
@@ -73,7 +72,6 @@ namespace smoove::dsp
             delayBufR.assign ((size_t) delaySize, 0.0f);
 
             gritMixSmoothed.reset       (sampleRate, 0.02);
-            gritDriveSmoothed.reset     (sampleRate, 0.02);
             gritToneLowSmoothed.reset   (sampleRate, 0.02);
             gritToneHighSmoothed.reset  (sampleRate, 0.02);
 
@@ -160,9 +158,57 @@ namespace smoove::dsp
 
             const float sr = (float) sampleRate;
 
-            //== Stage 1: Tone & Grit ==========================================
-            // Removed: the drive added dirt even at 0 %. The signal now passes
-            // straight through to the chorus stage.
+            //== Stage 1: Tone ====================================================
+            // Linear low cut and tone tilt only. The drive shaper is gone, so
+            // this stage never adds dirt of its own.
+            {
+                const float toneDb = juce::jlimit (-12.0f, 12.0f, p.gritTone);
+                const float lowCut  = juce::jlimit (20.0f, 400.0f, p.gritLowCut);
+
+                gritMixSmoothed.setTargetValue (p.gritOn ? 1.0f : 0.0f);
+                gritToneLowSmoothed.setTargetValue (
+                    juce::Decibels::decibelsToGain (toneDb * 0.5f));
+                gritToneHighSmoothed.setTargetValue (
+                    juce::Decibels::decibelsToGain (-toneDb * 0.5f));
+
+                const bool toneActive = p.gritOn
+                                        || gritMixSmoothed.isSmoothing()
+                                        || gritMixSmoothed.getCurrentValue() > 1.0e-4f;
+
+                if (toneActive)
+                {
+                    const float hpCoeff = 1.0f - std::exp (
+                        -juce::MathConstants<float>::twoPi * lowCut / sr);
+
+                    const float tiltCoeff = 1.0f - std::exp (
+                        -juce::MathConstants<float>::twoPi * 700.0f / sr);
+
+                    for (int i = 0; i < numSamples; ++i)
+                    {
+                        const float mixNow  = gritMixSmoothed.getNextValue();
+                        const float lowGain = gritToneLowSmoothed.getNextValue();
+                        const float highGain = gritToneHighSmoothed.getNextValue();
+
+                        const float inL = left[i];
+                        const float inR = right[i];
+
+                        gritHpL += (inL - gritHpL) * hpCoeff;
+                        gritHpR += (inR - gritHpR) * hpCoeff;
+
+                        float wL = inL - gritHpL;
+                        float wR = inR - gritHpR;
+
+                        gritTiltL += (wL - gritTiltL) * tiltCoeff;
+                        gritTiltR += (wR - gritTiltR) * tiltCoeff;
+
+                        wL = gritTiltL * lowGain + (wL - gritTiltL) * highGain;
+                        wR = gritTiltR * lowGain + (wR - gritTiltR) * highGain;
+
+                        left[i]  = inL + (wL - inL) * mixNow;
+                        right[i] = inR + (wR - inR) * mixNow;
+                    }
+                }
+            }
 
             //== Stage 2: Chorus ================================================
             // One short ring buffer per channel and two quadrature taps each.
@@ -396,8 +442,6 @@ namespace smoove::dsp
         void prime (const FxChainParams& p) noexcept
         {
             gritMixSmoothed.setCurrentAndTargetValue (p.gritOn ? 1.0f : 0.0f);
-            gritDriveSmoothed.setCurrentAndTargetValue (
-                juce::jlimit (0.0f, 1.0f, p.gritDrive * 0.01f));
             gritToneLowSmoothed.setCurrentAndTargetValue (
                 juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, 12.0f, p.gritTone) * 0.5f));
             gritToneHighSmoothed.setCurrentAndTargetValue (
@@ -457,7 +501,7 @@ namespace smoove::dsp
 
         float limiterGain = 1.0f;
 
-        juce::SmoothedValue<float> gritMixSmoothed, gritDriveSmoothed;
+        juce::SmoothedValue<float> gritMixSmoothed;
         juce::SmoothedValue<float> gritToneLowSmoothed, gritToneHighSmoothed;
 
         juce::SmoothedValue<float> chorusMixSmoothed, chorusDepthSmoothed;

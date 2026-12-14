@@ -137,7 +137,6 @@ namespace
         setParameter (apvts, "vel_sens", 0.0f);
 
         setParameter (apvts, "grit_on", stage.fullFx ? 1.0f : 0.0f);
-        setParameter (apvts, "grit_drive", stage.fullFx ? 35.0f : 0.0f);
         setParameter (apvts, "chorus_on", stage.fullFx ? 1.0f : 0.0f);
         setParameter (apvts, "chorus_mix", stage.fullFx ? 35.0f : 0.0f);
         setParameter (apvts, "delay_on", stage.fullFx ? 1.0f : 0.0f);
@@ -161,7 +160,6 @@ namespace
         }
 
         p.gritOn = true;
-        p.gritDrive = 35.0f;
         p.chorusOn = true;
         p.chorusMix = 35.0f;
         p.delayOn = true;

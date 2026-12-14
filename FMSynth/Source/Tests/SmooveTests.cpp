@@ -526,7 +526,7 @@ namespace
                        && between ("amp_release", 1.0f, 8000.0f)
                        && between ("chorus_mix", 0.0f, 100.0f)
                        && between ("chorus_depth", 0.0f, 100.0f)
-                       && between ("grit_drive", 0.0f, 100.0f)
+                       
                        && between ("grit_tone", -12.0f, 12.0f)
                        && between ("grit_low_cut", 20.0f, 400.0f);
 

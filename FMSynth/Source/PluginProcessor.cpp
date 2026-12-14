@@ -47,10 +47,6 @@ namespace
             const bool hasTone     = readSavedFxParam (tree, "satTone", satTone);
             const bool hasEqBypass = readSavedFxParam (tree, "eqBypass", eqBypass);
 
-            if (hasDrive)
-                applyFxParam (apvts, "grit_drive",
-                              juce::jlimit (0.0f, 100.0f, satDrive * 100.0f));
-
             // The old tone control blended a low pass and a high pass; 0.5 was
             // flat. Map that blend onto the -12..+12 dB tilt.
             if (hasTone)
@@ -341,7 +337,6 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     // Stage 1: Tone & Grit
     fxParams.gritOn     = param ("grit_on") > 0.5f;
-    fxParams.gritDrive  = param ("grit_drive");
     fxParams.gritTone   = param ("grit_tone");
     fxParams.gritLowCut = param ("grit_low_cut");
 

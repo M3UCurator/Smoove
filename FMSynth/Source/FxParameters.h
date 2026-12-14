@@ -19,10 +19,6 @@ inline void addFxParameters(juce::AudioProcessorValueTreeState::ParameterLayout&
     // Cutting the lows before the chorus and the delay keeps the mud out of
     // the time-based stages. The drive adds analog warmth, not distortion.
     layout.add(std::make_unique<APB>("grit_on",      "Tone & Grit",   false));
-    // 0..100 %. Skew 0.65 and the square curve in the shaper keep the low
-    // end subtle: 2 % barely colours the signal.
-    layout.add(std::make_unique<APF>("grit_drive",   "Drive",
-                                     NR(0.0f, 100.0f, 0.1f, 0.65f), 25.0f));
     layout.add(std::make_unique<APF>("grit_tone",    "Tone",          NR(-12.0f, 12.0f, 0.1f), 0.0f));
     layout.add(std::make_unique<APF>("grit_low_cut", "Low Cut",       NR(20.0f, 400.0f, 1.0f, 0.40f), 80.0f));
 

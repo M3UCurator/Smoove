@@ -64,7 +64,6 @@ namespace
     void applyFullFx (smoove::dsp::FxChainParams& p)
     {
         p.gritOn = true;
-        p.gritDrive = 35.0f;
         p.gritTone = 4.0f;
         p.gritLowCut = 120.0f;
 
@@ -89,7 +88,6 @@ namespace
     void applyBypassFx (smoove::dsp::FxChainParams& p)
     {
         p.gritOn = false;
-        p.gritDrive = 0.0f;
         p.chorusOn = false;
         p.chorusMix = 0.0f;
         p.delayOn = false;
