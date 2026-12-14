@@ -550,10 +550,18 @@ int main (int argc, char** argv)
             return fundamental > 1.0e-9 ? (third + fifth) / fundamental : 1.0;
         };
 
+        const double offDrive = harmonicRatio (0.0f);
         const double subtle = harmonicRatio (2.0f);
         const double heavy  = harmonicRatio (60.0f);
 
-        std::printf ("drive harmonics: 2%% %.4f, 60%% %.4f\n", subtle, heavy);
+        std::printf ("drive harmonics: 0%% %.4f, 2%% %.4f, 60%% %.4f\n",
+                     offDrive, subtle, heavy);
+
+        if (offDrive > 0.002)
+        {
+            std::printf ("FAIL the stage adds grit at 0%% drive: harmonics %.4f\n", offDrive);
+            ++failures;
+        }
 
         if (subtle > 0.01)
         {
@@ -565,6 +573,35 @@ int main (int argc, char** argv)
         {
             std::printf ("FAIL 60%% drive adds too little grit: harmonics %.4f\n", heavy);
             ++failures;
+        }
+
+        // Walk the whole range 1 % at a time. The grit must only grow, and no
+        // single step may add a large jump. A hard-drive setting would show
+        // as a knee where 1 % suddenly changes the tone a lot.
+        double previous = -1.0;
+
+        for (int step = 0; step <= 100; ++step)
+        {
+            const double h = harmonicRatio ((float) step);
+
+            if (step % 10 == 0)
+                std::printf ("  drive %3d%%: harmonics %.4f\n", step, h);
+
+            if (previous >= 0.0 && h < previous - 0.0005)
+            {
+                std::printf ("FAIL drive is not smooth at %d%%: %.4f after %.4f\n",
+                             step, h, previous);
+                ++failures;
+            }
+
+            if (previous >= 0.0 && h - previous > 0.01)
+            {
+                std::printf ("FAIL drive jumps at %d%%: %.4f after %.4f\n",
+                             step, h, previous);
+                ++failures;
+            }
+
+            previous = h;
         }
     }
 

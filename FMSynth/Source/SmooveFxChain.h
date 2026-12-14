@@ -216,8 +216,14 @@ namespace smoove::dsp
                         float wL = inL - gritHpL;
                         float wR = inR - gritHpR;
 
-                        wL = std::tanh (wL * preGain) * makeup;
-                        wR = std::tanh (wR * preGain) * makeup;
+                        // Blend the tanh curve in with the drive amount. At 0 %
+                        // the shaper is a straight wire, so switching the stage
+                        // on never adds grit of its own.
+                        const float shaperMix = driveNow;
+                        const float shapedL = std::tanh (wL * preGain) * makeup;
+                        const float shapedR = std::tanh (wR * preGain) * makeup;
+                        wL += (shapedL - wL) * shaperMix;
+                        wR += (shapedR - wR) * shaperMix;
 
                         gritTiltL += (wL - gritTiltL) * tiltCoeff;
                         gritTiltR += (wR - gritTiltR) * tiltCoeff;
