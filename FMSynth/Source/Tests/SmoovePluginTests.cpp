@@ -227,6 +227,188 @@ int main()
                "state after a program renders sound");
     }
 
+    //== Old FX values migrate onto the four-stage chain ====================
+    {
+        FMSynthAudioProcessor source;
+
+        juce::MemoryBlock current;
+        source.getStateInformation (current);
+
+        juce::MemoryBlock oldState;
+
+        if (auto xml = juce::AudioProcessor::getXmlFromBinary (current.getData(),
+                                                               (int) current.getSize()))
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            const juce::StringArray newFxIds {
+                "grit_on", "grit_drive", "grit_tone", "grit_low_cut",
+                "chorus_on", "chorus_rate", "chorus_depth", "chorus_mix",
+                "delay_on", "delay_sync", "delay_div", "delay_time",
+                "delay_feedback", "delay_mix", "delay_ping_pong",
+                "master_gain", "master_mode", "master_ceiling"
+            };
+
+            for (int i = tree.getNumChildren(); --i >= 0;)
+            {
+                const auto child = tree.getChild (i);
+
+                if (child.hasType ("PARAM")
+                     && newFxIds.contains (child.getProperty ("id").toString()))
+                    tree.removeChild (i, nullptr);
+            }
+
+            auto addOld = [&tree] (const char* id, float value)
+            {
+                juce::ValueTree param ("PARAM");
+                param.setProperty ("id", id, nullptr);
+                param.setProperty ("value", value, nullptr);
+                tree.appendChild (param, nullptr);
+            };
+
+            // A session with every old FX stage set away from its default.
+            addOld ("chorusMix", 0.4f);
+            addOld ("chorusVoices", 3.0f);
+            addOld ("chorusRate", 1.1f);
+            addOld ("chorusDepth", 0.45f);
+            addOld ("delayBypass", 0.0f);
+            addOld ("delayMix", 0.5f);
+            addOld ("delaySync", 1.0f);
+            addOld ("delayDiv", 5.0f);      // 1/8 dotted in the old order
+            addOld ("delayTime", 0.5f);
+            addOld ("delayFeedback", 0.5f);
+            addOld ("delayPingPong", 1.0f);
+            addOld ("satType", 1.0f);
+            addOld ("satDrive", 0.5f);
+            addOld ("satTone", 0.25f);
+            addOld ("eqBypass", 1.0f);
+            addOld ("masterGain", -6.0f);
+            addOld ("masterClip", 1.0f);
+            addOld ("masterCeiling", -2.0f);
+
+            if (auto oldXml = tree.createXml())
+                juce::AudioProcessor::copyXmlToBinary (*oldXml, oldState);
+        }
+
+        check (oldState.getSize() > 0, "old session state is built");
+
+        FMSynthAudioProcessor reopened;
+        reopened.setStateInformation (oldState.getData(), (int) oldState.getSize());
+
+        check (juce::roundToInt (parameterValue (reopened, "grit_on")) == 1,
+               "old saturation switches Tone & Grit on");
+        check (near (parameterValue (reopened, "grit_drive"), 50.0f, 0.2f),
+               "old drive maps to the new drive percent");
+        check (near (parameterValue (reopened, "grit_tone"), -6.0f, 0.2f),
+               "old saturation tone maps to the tilt");
+
+        check (juce::roundToInt (parameterValue (reopened, "chorus_on")) == 1,
+               "old chorus voices switch Chorus on");
+        check (near (parameterValue (reopened, "chorus_mix"), 40.0f, 0.2f),
+               "old chorus mix maps to percent");
+        check (near (parameterValue (reopened, "chorus_rate"), 1.1f, 0.02f),
+               "old chorus rate carries over");
+        check (near (parameterValue (reopened, "chorus_depth"), 45.0f, 0.2f),
+               "old chorus depth maps to percent");
+
+        check (juce::roundToInt (parameterValue (reopened, "delay_on")) == 1,
+               "an old active delay switches Delay on");
+        check (near (parameterValue (reopened, "delay_mix"), 50.0f, 0.2f),
+               "old delay mix maps to percent");
+        check (juce::roundToInt (parameterValue (reopened, "delay_div")) == 2,
+               "old 1/8 dotted maps to the new division");
+        check (near (parameterValue (reopened, "delay_time"), 500.0f, 1.0f),
+               "old delay seconds map to milliseconds");
+        check (near (parameterValue (reopened, "delay_feedback"), 50.0f, 0.2f),
+               "old delay feedback maps to percent");
+        check (juce::roundToInt (parameterValue (reopened, "delay_ping_pong")) == 1,
+               "old ping-pong carries over");
+
+        check (near (parameterValue (reopened, "master_gain"), -6.0f, 0.1f),
+               "old master gain carries over");
+        check (juce::roundToInt (parameterValue (reopened, "master_mode")) == 1,
+               "old master clip becomes the soft-clip mode");
+        check (near (parameterValue (reopened, "master_ceiling"), -2.0f, 0.1f),
+               "old master ceiling carries over");
+
+        check (renderPeak (reopened) > 0.001f, "the migrated session renders sound");
+    }
+
+    //== A new session keeps its own FX values ==============================
+    {
+        FMSynthAudioProcessor original;
+        setParameter (original, "grit_drive", 66.0f);
+        setParameter (original, "chorus_mix", 12.0f);
+        setParameter (original, "delay_div", 3.0f);
+        setParameter (original, "master_ceiling", -2.5f);
+        setParameter (original, "amp_attack", 7.0f);
+
+        juce::MemoryBlock state;
+        original.getStateInformation (state);
+
+        FMSynthAudioProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+
+        check (near (parameterValue (reopened, "grit_drive"), 66.0f, 0.2f),
+               "a new session keeps its grit drive");
+        check (near (parameterValue (reopened, "chorus_mix"), 12.0f, 0.2f),
+               "a new session keeps its chorus mix");
+        check (juce::roundToInt (parameterValue (reopened, "delay_div")) == 3,
+               "a new session keeps its delay division");
+        check (near (parameterValue (reopened, "master_ceiling"), -2.5f, 0.1f),
+               "a new session keeps its master ceiling");
+        check (near (parameterValue (reopened, "amp_attack"), 7.0f, 0.2f),
+               "a new session keeps its amp attack in ms");
+    }
+
+    //== Amp envelope units migrate from an old session =====================
+    {
+        FMSynthAudioProcessor source;
+
+        juce::MemoryBlock current;
+        source.getStateInformation (current);
+
+        juce::MemoryBlock legacyState;
+
+        if (auto xml = juce::AudioProcessor::getXmlFromBinary (current.getData(),
+                                                               (int) current.getSize()))
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            auto setOldValue = [&tree] (const char* id, float value)
+            {
+                auto child = tree.getChildWithProperty ("id", id);
+
+                if (child.isValid())
+                    child.setProperty ("value", value, nullptr);
+            };
+
+            // Format 2 stored seconds and a 0..1 sustain.
+            tree.setProperty ("presetFormat", 2, nullptr);
+            setOldValue ("amp_attack", 0.002f);
+            setOldValue ("amp_decay", 0.2f);
+            setOldValue ("amp_sustain", 0.26f);
+            setOldValue ("amp_release", 0.5f);
+
+            if (auto oldXml = tree.createXml())
+                juce::AudioProcessor::copyXmlToBinary (*oldXml, legacyState);
+        }
+
+        check (legacyState.getSize() > 0, "legacy amp envelope state is built");
+
+        FMSynthAudioProcessor reopened;
+        reopened.setStateInformation (legacyState.getData(), (int) legacyState.getSize());
+
+        check (near (parameterValue (reopened, "amp_attack"), 2.0f, 0.2f),
+               "old attack seconds convert to milliseconds");
+        check (near (parameterValue (reopened, "amp_decay"), 200.0f, 0.2f),
+               "old decay seconds convert to milliseconds");
+        check (near (parameterValue (reopened, "amp_sustain"), 26.0f, 0.2f),
+               "old sustain converts to percent");
+        check (near (parameterValue (reopened, "amp_release"), 500.0f, 0.2f),
+               "old release seconds convert to milliseconds");
+    }
+
     //== The real editor shows the wave of every factory preset =============
     {
         FMSynthAudioProcessor processor;

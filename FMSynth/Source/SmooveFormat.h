@@ -51,6 +51,11 @@ struct ValueFormat
         if (paramId == "lfo_rate" || paramId == "chorus_rate" || paramId == "a4_tuning")
             return Kind::rate;
 
+        // The amp envelope controls store milliseconds; the mod envelope
+        // still stores seconds.
+        if (paramId == "amp_attack" || paramId == "amp_decay" || paramId == "amp_release")
+            return Kind::milliseconds;
+
         if (paramId.endsWith ("_attack") || paramId.endsWith ("_decay")
              || paramId.endsWith ("_release"))
             return Kind::seconds;
@@ -65,7 +70,8 @@ struct ValueFormat
             return Kind::cents;
 
         // Percent controls that store 0..100, not 0..1.
-        if (paramId == "vel_sens" || paramId == "grit_drive" || paramId == "chorus_depth"
+        if (paramId == "vel_sens" || paramId == "amp_sustain"
+             || paramId == "grit_drive" || paramId == "chorus_depth"
              || paramId == "chorus_mix" || paramId == "delay_feedback" || paramId == "delay_mix")
             return Kind::percent100;
 

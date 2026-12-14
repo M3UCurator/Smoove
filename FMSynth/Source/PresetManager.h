@@ -11,7 +11,7 @@ class PresetManager
 {
 public:
     /** Presets (and host sessions) record this so future fields stay readable. */
-    static constexpr int presetFormatVersion = 2;
+    static constexpr int presetFormatVersion = 3;
 
     /** `presetDirectory` defaults to the user application-data folder; tests
         pass a temporary directory so they never touch real user presets. */

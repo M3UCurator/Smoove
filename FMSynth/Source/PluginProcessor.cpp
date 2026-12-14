@@ -6,6 +6,156 @@
 #include "SmooveTempoSync.h"
 
 //==============================================================================
+namespace
+{
+    /** Saved parameters hold plain values (choice index, Hz, seconds, 0..1
+        level), so an old value can be read without its parameter object. */
+    bool readSavedFxParam (const juce::ValueTree& tree, const char* id, float& value)
+    {
+        const auto child = tree.getChildWithProperty ("id", id);
+
+        if (! child.isValid())
+            return false;
+
+        value = (float) child.getProperty ("value");
+        return true;
+    }
+
+    void applyFxParam (juce::AudioProcessorValueTreeState& apvts,
+                       const char* id, float plain)
+    {
+        if (auto* p = apvts.getParameter (id))
+        {
+            const auto& range = p->getNormalisableRange();
+            p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (plain)));
+        }
+    }
+
+    /** Moves a session saved with the old five-stage rack onto the four-stage
+        chain. Only values with a clear new home are moved. The old three-band
+        EQ cannot fit in one tilt knob, so only its on/off state carries over,
+        as the reason to switch Tone & Grit on. */
+    void migrateOldFxState (juce::AudioProcessorValueTreeState& apvts,
+                            const juce::ValueTree& tree)
+    {
+        //== Stage 1: Tone & Grit ==========================================
+        {
+            float satType = 0.0f, satDrive = 0.0f, satTone = 0.5f, eqBypass = 1.0f;
+
+            const bool hasSatType  = readSavedFxParam (tree, "satType", satType);
+            const bool hasDrive    = readSavedFxParam (tree, "satDrive", satDrive);
+            const bool hasTone     = readSavedFxParam (tree, "satTone", satTone);
+            const bool hasEqBypass = readSavedFxParam (tree, "eqBypass", eqBypass);
+
+            if (hasDrive)
+                applyFxParam (apvts, "grit_drive",
+                              juce::jlimit (0.0f, 100.0f, satDrive * 100.0f));
+
+            // The old tone control blended a low pass and a high pass; 0.5 was
+            // flat. Map that blend onto the -12..+12 dB tilt.
+            if (hasTone)
+                applyFxParam (apvts, "grit_tone",
+                              juce::jlimit (-12.0f, 12.0f, (satTone - 0.5f) * 24.0f));
+
+            const bool satActive = hasSatType && satType > 0.5f
+                                     && (! hasDrive || satDrive > 0.001f);
+            const bool eqActive = hasEqBypass && eqBypass < 0.5f;
+
+            if (satActive || eqActive)
+                applyFxParam (apvts, "grit_on", 1.0f);
+        }
+
+        //== Stage 2: Chorus ===============================================
+        {
+            float voices = 0.0f, mix = 0.0f, rate = 0.8f, depth = 0.35f;
+
+            const bool hasVoices = readSavedFxParam (tree, "chorusVoices", voices);
+            const bool hasMix    = readSavedFxParam (tree, "chorusMix", mix);
+            const bool hasRate   = readSavedFxParam (tree, "chorusRate", rate);
+            const bool hasDepth  = readSavedFxParam (tree, "chorusDepth", depth);
+
+            if (hasMix)
+                applyFxParam (apvts, "chorus_mix", juce::jlimit (0.0f, 100.0f, mix * 100.0f));
+
+            if (hasRate)
+                applyFxParam (apvts, "chorus_rate", juce::jlimit (0.1f, 8.0f, rate));
+
+            if (hasDepth)
+                applyFxParam (apvts, "chorus_depth", juce::jlimit (0.0f, 100.0f, depth * 100.0f));
+
+            // The old chain forced the mix to zero when the voices were off.
+            const bool chorusActive = (! hasVoices || voices > 0.5f)
+                                        && (! hasMix || mix > 0.001f);
+
+            if (hasVoices && chorusActive)
+                applyFxParam (apvts, "chorus_on", 1.0f);
+        }
+
+        //== Stage 3: Delay ================================================
+        {
+            float bypass = 1.0f, mix = 0.0f, sync = 1.0f, div = 1.0f;
+            float time = 0.35f, feedback = 0.3f, pingPong = 0.0f;
+
+            const bool hasBypass   = readSavedFxParam (tree, "delayBypass", bypass);
+            const bool hasMix      = readSavedFxParam (tree, "delayMix", mix);
+            const bool hasSync     = readSavedFxParam (tree, "delaySync", sync);
+            const bool hasDiv      = readSavedFxParam (tree, "delayDiv", div);
+            const bool hasTime     = readSavedFxParam (tree, "delayTime", time);
+            const bool hasFeedback = readSavedFxParam (tree, "delayFeedback", feedback);
+            const bool hasPingPong = readSavedFxParam (tree, "delayPingPong", pingPong);
+
+            if (hasMix)
+                applyFxParam (apvts, "delay_mix", juce::jlimit (0.0f, 100.0f, mix * 100.0f));
+
+            if (hasSync)
+                applyFxParam (apvts, "delay_sync", sync > 0.5f ? 1.0f : 0.0f);
+
+            if (hasDiv)
+            {
+                // Old order: 1/1, 1/2, 1/4, 1/4D, 1/8, 1/8D, 1/8T, 1/16.
+                // New order: 1/4, 1/8, 1/8D, 1/16. Nearest choice wins.
+                static const int divMap[] = { 0, 0, 0, 0, 1, 2, 1, 3 };
+                const int index = juce::jlimit (0, 7, (int) std::round (div));
+                applyFxParam (apvts, "delay_div", (float) divMap[index]);
+            }
+
+            if (hasTime)
+                applyFxParam (apvts, "delay_time",
+                              juce::jlimit (1.0f, 2000.0f, time * 1000.0f));
+
+            if (hasFeedback)
+                applyFxParam (apvts, "delay_feedback",
+                              juce::jlimit (0.0f, 85.0f, feedback * 100.0f));
+
+            if (hasPingPong)
+                applyFxParam (apvts, "delay_ping_pong", pingPong > 0.5f ? 1.0f : 0.0f);
+
+            const bool delayActive = (! hasBypass || bypass < 0.5f)
+                                       && (! hasMix || mix > 0.001f);
+
+            if (hasBypass && delayActive)
+                applyFxParam (apvts, "delay_on", 1.0f);
+        }
+
+        //== Stage 4: Master Polish ========================================
+        {
+            float gain = -4.0f, clip = 0.0f, ceiling = -1.0f;
+
+            if (readSavedFxParam (tree, "masterGain", gain))
+                applyFxParam (apvts, "master_gain", juce::jlimit (-24.0f, 12.0f, gain));
+
+            // The old clip switch maps onto the new soft-clip mode.
+            if (readSavedFxParam (tree, "masterClip", clip))
+                applyFxParam (apvts, "master_mode", clip > 0.5f ? 1.0f : 0.0f);
+
+            if (readSavedFxParam (tree, "masterCeiling", ceiling))
+                applyFxParam (apvts, "master_ceiling",
+                              juce::jlimit (-3.0f, 0.0f, ceiling));
+        }
+    }
+}
+
+//==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::createParameterLayout()
 {
     return smoove::params::createLayout();
@@ -364,7 +514,23 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
     if ((int) tree.getProperty ("presetFormat", 1) > PresetManager::presetFormatVersion)
         return;
 
+    // A session saved before the four-stage FX chain holds the old parameter
+    // IDs and no grit_on. replaceState adds grit_on with its default value, so
+    // check for the old state before the swap, then move its values over.
+    const bool hasOldFxState = ! tree.getChildWithProperty ("id", "grit_on").isValid();
+
+    // Keep the saved values as they were written. replaceState clamps them to
+    // the current ranges, so reading them back from the live tree would turn
+    // an old 0.002 s attack into 1 ms before the unit conversion sees it.
+    const auto savedTree = tree.createCopy();
+
     apvts.replaceState (tree);
+
+    // Sessions before format 3 store the amp envelope in seconds and 0..1.
+    smoove::params::convertLegacyAdsrUnits (apvts, savedTree);
+
+    if (hasOldFxState)
+        migrateOldFxState (apvts, savedTree);
 
     // Keep the preset name/identity from the session instead of reverting to
     // Init Sine, and let the host show the restored preset name.

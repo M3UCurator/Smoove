@@ -103,8 +103,8 @@ namespace
         setParameter (apvts, "a4_tuning", 441.0f);
         setParameter (apvts, "unison_detune", 0.0f);
         setParameter (apvts, "filter_cutoff", 20000.0f);
-        setParameter (apvts, "amp_attack", 0.001f);
-        setParameter (apvts, "amp_sustain", 1.0f);
+        setParameter (apvts, "amp_attack", 1.0f);
+        setParameter (apvts, "amp_sustain", 100.0f);
         setParameter (apvts, "vel_sens", 0.0f);
 
         if (setup)
@@ -146,8 +146,8 @@ namespace
         setParameter (apvts, "a4_tuning", 441.0f);
         setParameter (apvts, "unison_detune", 0.0f);
         setParameter (apvts, "filter_cutoff", 20000.0f);
-        setParameter (apvts, "amp_attack", 0.001f);
-        setParameter (apvts, "amp_sustain", 1.0f);
+        setParameter (apvts, "amp_attack", 1.0f);
+        setParameter (apvts, "amp_sustain", 100.0f);
         setParameter (apvts, "vel_sens", 0.0f);
 
         if (setup)
@@ -520,10 +520,10 @@ namespace
                        && between ("filter_cutoff", 20.0f, 20000.0f)
                        && between ("filter_res", 0.0f, 1.0f)
                        && between ("filter_env_amt", -1.0f, 1.0f)
-                       && between ("amp_attack", 0.001f, 10.0f)
-                       && between ("amp_decay", 0.001f, 10.0f)
-                       && between ("amp_sustain", 0.0f, 1.0f)
-                       && between ("amp_release", 0.001f, 10.0f)
+                       && between ("amp_attack", 1.0f, 5000.0f)
+                       && between ("amp_decay", 1.0f, 5000.0f)
+                       && between ("amp_sustain", 0.0f, 100.0f)
+                       && between ("amp_release", 1.0f, 8000.0f)
                        && between ("chorus_mix", 0.0f, 100.0f)
                        && between ("chorus_depth", 0.0f, 100.0f)
                        && between ("grit_drive", 0.0f, 100.0f)
@@ -598,7 +598,9 @@ int main()
 
     check (Format::kindForParameter ("filter_cutoff") == Kind::cutoff, "kind cutoff");
     check (Format::kindForParameter ("filter_key_track") == Kind::percent, "kind key track");
-    check (Format::kindForParameter ("amp_attack") == Kind::seconds, "kind attack");
+    check (Format::kindForParameter ("amp_attack") == Kind::milliseconds, "kind attack");
+    check (Format::kindForParameter ("amp_sustain") == Kind::percent100, "kind sustain");
+    check (Format::kindForParameter ("mod_attack") == Kind::seconds, "kind mod attack");
     check (Format::kindForParameter ("osc2_fine") == Kind::cents, "kind fine");
     check (Format::kindForParameter ("master_gain") == Kind::decibels, "kind gain");
     check (Format::kindForParameter ("grit_tone") == Kind::decibels, "kind grit tone");

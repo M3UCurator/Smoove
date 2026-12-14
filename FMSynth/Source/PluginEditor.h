@@ -577,10 +577,14 @@ private:
 
         void paintEnvelope (juce::Graphics& g, juce::Rectangle<float> inner, bool mod)
         {
-            const float a = param (mod ? "mod_attack"  : "amp_attack",  0.005f);
-            const float d = param (mod ? "mod_decay"   : "amp_decay",   0.3f);
-            const float s = param (mod ? "mod_sustain" : "amp_sustain", 0.8f);
-            const float r = param (mod ? "mod_release" : "amp_release", 0.3f);
+            // The amp controls store ms and percent; the mod envelope stores
+            // seconds and 0..1. The drawing below works in seconds.
+            const auto scale = [mod] (float v) { return mod ? v : v * 0.001f; };
+            const float a = scale (param (mod ? "mod_attack"  : "amp_attack",  mod ? 0.005f : 2.0f));
+            const float d = scale (param (mod ? "mod_decay"   : "amp_decay",   mod ? 0.3f   : 225.0f));
+            const float r = scale (param (mod ? "mod_release" : "amp_release", mod ? 0.3f   : 400.0f));
+            const float s = mod ? param ("mod_sustain", 0.0f)
+                                : param ("amp_sustain", 26.0f) * 0.01f;
 
             const float w = inner.getWidth();
             const float h = inner.getHeight();

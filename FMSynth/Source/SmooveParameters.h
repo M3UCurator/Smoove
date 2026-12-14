@@ -122,10 +122,17 @@ namespace smoove::params
         }
 
         //== Envelopes ============================================================
-        addFloat ("amp_attack",  "Amp Attack",  makeRange (0.001f, 10.0f, 0.4f), 0.005f, "s");
-        addFloat ("amp_decay",   "Amp Decay",   makeRange (0.001f, 10.0f, 0.4f), 0.4f, "s");
-        addFloat ("amp_sustain", "Amp Sustain", makeRange (0.0f, 1.0f), 0.8f);
-        addFloat ("amp_release", "Amp Release", makeRange (0.001f, 10.0f, 0.4f), 0.3f, "s");
+        // Amp ADSR is stored in the units the controls show: milliseconds and
+        // percent. A skew below 1 gives fine control in the 10..400 ms zone
+        // where plucks and electric pianos live.
+        addFloat ("amp_attack",  "Amp Attack",
+                  juce::NormalisableRange<float> (1.0f, 5000.0f, 0.1f, 0.35f), 2.0f, "ms");
+        addFloat ("amp_decay",   "Amp Decay",
+                  juce::NormalisableRange<float> (1.0f, 5000.0f, 0.1f, 0.35f), 225.0f, "ms");
+        addFloat ("amp_sustain", "Amp Sustain",
+                  juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), 26.0f, "%");
+        addFloat ("amp_release", "Amp Release",
+                  juce::NormalisableRange<float> (1.0f, 8000.0f, 0.1f, 0.35f), 400.0f, "ms");
 
         addFloat ("mod_attack",  "Mod Attack",  makeRange (0.001f, 10.0f, 0.4f), 0.001f, "s");
         addFloat ("mod_decay",   "Mod Decay",   makeRange (0.001f, 10.0f, 0.4f), 0.25f, "s");
@@ -147,5 +154,41 @@ namespace smoove::params
         smoove::params::addFxParameters (layout);
 
         return layout;
+    }
+    /** Sessions and user presets written before format 3 store the amp
+        envelope in seconds and the sustain as 0..1. Convert those values once
+        on load so an old project keeps its envelope shape. */
+    inline void convertLegacyAdsrUnits (juce::AudioProcessorValueTreeState& apvts,
+                                        const juce::ValueTree& tree)
+    {
+        if ((int) tree.getProperty ("presetFormat", 1) >= 3)
+            return;
+
+        static const char* timeIds[] = { "amp_attack", "amp_decay", "amp_release" };
+
+        for (auto* id : timeIds)
+        {
+            const auto child = tree.getChildWithProperty ("id", id);
+            auto* p = apvts.getParameter (id);
+
+            if (! child.isValid() || p == nullptr)
+                continue;
+
+            const auto& range = p->getNormalisableRange();
+            const float ms = juce::jlimit (range.start, range.end,
+                                           (float) child.getProperty ("value") * 1000.0f);
+            p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (ms)));
+        }
+
+        if (const auto child = tree.getChildWithProperty ("id", "amp_sustain"); child.isValid())
+        {
+            if (auto* p = apvts.getParameter ("amp_sustain"))
+            {
+                const auto& range = p->getNormalisableRange();
+                const float percent = juce::jlimit (0.0f, 100.0f,
+                                                    (float) child.getProperty ("value") * 100.0f);
+                p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (percent)));
+            }
+        }
     }
 } // namespace smoove::params

@@ -186,7 +186,12 @@ void PresetManager::loadPreset (int index)
             if (tree.isValid())
             {
                 const float tuning = readTuning (apvts);
+
+                // Read the old units before replaceState clamps them.
+                const auto savedTree = tree.createCopy();
+
                 apvts.replaceState (tree);
+                smoove::params::convertLegacyAdsrUnits (apvts, savedTree);
                 writeTuning (apvts, tuning);
             }
         }

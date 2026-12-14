@@ -613,10 +613,11 @@ namespace SynthPresets
         setParam ("filter_env_amt",  p.filterEnv);
         setParam ("filter_key_track", 0.0f);
 
-        setParam ("amp_attack",  p.attack);
-        setParam ("amp_decay",   p.decay);
-        setParam ("amp_sustain", p.sustain);
-        setParam ("amp_release", p.release);
+        // Patch fields are in seconds and 0..1; the controls show ms and %.
+        setParam ("amp_attack",  p.attack * 1000.0f);
+        setParam ("amp_decay",   p.decay * 1000.0f);
+        setParam ("amp_sustain", p.sustain * 100.0f);
+        setParam ("amp_release", p.release * 1000.0f);
 
         setParam ("mod_attack",  juce::jmin (0.05f, p.attack));
         setParam ("mod_decay",   p.modDecay);

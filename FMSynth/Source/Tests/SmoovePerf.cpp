@@ -132,8 +132,8 @@ namespace
         setParameter (apvts, "unison_voices", (float) juce::jlimit (0, 8, stage.unison));
         setParameter (apvts, "unison_detune", 12.0f);
         setParameter (apvts, "filter_cutoff", 12000.0f);
-        setParameter (apvts, "amp_attack", 0.002f);
-        setParameter (apvts, "amp_sustain", 1.0f);
+        setParameter (apvts, "amp_attack", 2.0f);
+        setParameter (apvts, "amp_sustain", 100.0f);
         setParameter (apvts, "vel_sens", 0.0f);
 
         setParameter (apvts, "grit_on", stage.fullFx ? 1.0f : 0.0f);

@@ -205,8 +205,12 @@ void SynthVoice::updateEnvelopeParameters()
         || params.modSustain == nullptr || params.modRelease == nullptr)
         return;
 
-    ampEnv.setParameters ({ params.ampAttack->load(),  params.ampDecay->load(),
-                            params.ampSustain->load(), params.ampRelease->load() });
+    // The amp controls are stored in milliseconds and percent; the envelope
+    // works in seconds and 0..1.
+    ampEnv.setParameters ({ juce::jmax (0.0005f, params.ampAttack->load() * 0.001f),
+                            juce::jmax (0.0005f, params.ampDecay->load() * 0.001f),
+                            juce::jlimit (0.0f, 1.0f, params.ampSustain->load() * 0.01f),
+                            juce::jmax (0.0005f, params.ampRelease->load() * 0.001f) });
     modEnv.setParameters ({ params.modAttack->load(),  params.modDecay->load(),
                             params.modSustain->load(), params.modRelease->load() });
 }
