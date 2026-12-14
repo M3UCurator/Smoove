@@ -234,6 +234,7 @@ private:
     juce::SmoothedValue<float> unisonVoiceGainSmoothed[maxUnison];
     juce::SmoothedValue<float> combDelaySmoothed;
     juce::SmoothedValue<float> filterTypeGainSmoothed;
+    juce::SmoothedValue<float> declickGainSmoothed;
 
     // Host-synced LFO and the 4-row modulation matrix (both audio-thread only).
     smoove::dsp::Lfo lfo;

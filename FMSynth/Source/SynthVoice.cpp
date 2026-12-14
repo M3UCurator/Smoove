@@ -94,6 +94,7 @@ void SynthVoice::prepare (double newSampleRate)
     unisonNormSmoothed.reset (sampleRate, 0.01);
     combDelaySmoothed.reset (sampleRate, 0.02);
     filterTypeGainSmoothed.reset (sampleRate, 0.004);
+    declickGainSmoothed.reset (sampleRate, 0.003);
 
     juce::dsp::ProcessSpec spec { sampleRate, 512, 2 };
     filterStage1.prepare (spec);
@@ -174,6 +175,8 @@ void SynthVoice::primeSmoothers()
 
     driveGainSmoothed.setCurrentAndTargetValue (1.0f);
     driveAmountSmoothed.setCurrentAndTargetValue (0.0f);
+    declickGainSmoothed.setCurrentAndTargetValue (0.0f);
+    declickGainSmoothed.setTargetValue (1.0f);
     ampLevelModSmoothed.setCurrentAndTargetValue (1.0f);
     filterTypeGainSmoothed.setCurrentAndTargetValue (1.0f);
     resonanceSmoothed.setCurrentAndTargetValue (
@@ -710,6 +713,24 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             sumL += noiseSample * noiseNow;
             sumR += noiseSample * noiseNow;
         }
+
+        // Declicker: fade the combined oscillator sum in at note start so a
+        // hard attack cannot click, and soft-clip it so stacked waves cannot
+        // clip at the top.
+        const float declick = declickGainSmoothed.getNextValue();
+        sumL *= declick;
+        sumR *= declick;
+
+        // Soft clip only the peaks, so stacked oscillators cannot hard-clip
+        // at the top of the wave. Small signals pass through unchanged.
+        auto softClip = [] (float x)
+        {
+            if (x > 1.0f)  return 1.0f + std::tanh (x - 1.0f) * 0.5f;
+            if (x < -1.0f) return -1.0f - std::tanh (-x - 1.0f) * 0.5f;
+            return x;
+        };
+        sumL = softClip (sumL);
+        sumR = softClip (sumR);
 
         // Per-voice drive: control-rate gain and a cheap rational soft clip, so
         // there is no tanh in the per-sample path. The blend lets the shaper
