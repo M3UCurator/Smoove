@@ -468,7 +468,11 @@ private:
             if (auto* pw = proc.apvts.getRawParameterValue ("pulse_width"))
                 pulseWidth = juce::jlimit (0.05f, 0.95f, pw->load());
 
-            juce::Path path;
+            // Each oscillator gets its own trace, and the sum is drawn on top
+            // in full strength. That shows what every source adds to the mix.
+            juce::Path sumPath;
+            juce::Path oscPath[3];
+            bool oscUsed[3] = { levels[0] > 0.005f, levels[1] > 0.005f, levels[2] > 0.005f };
             const int steps = 180;
 
             for (int s = 0; s < steps; ++s)
@@ -481,20 +485,42 @@ private:
                                                       + s2 * fm21 * 0.5f
                                                       + s3 * fm31 * 0.5f, pulseWidth);
 
+                const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
+                const float oscSamples[3] = { s1, s2, s3 };
+
+                for (int i = 0; i < 3; ++i)
+                {
+                    if (! oscUsed[i])
+                        continue;
+
+                    const float v = juce::jlimit (-1.0f, 1.0f, oscSamples[i] * levels[i]);
+                    const float y = inner.getCentreY() - v * inner.getHeight() * 0.45f;
+
+                    if (s == 0)
+                        oscPath[i].startNewSubPath (x, y);
+                    else
+                        oscPath[i].lineTo (x, y);
+                }
+
                 float v = s1 * levels[0] + s2 * levels[1] + s3 * levels[2];
                 v = juce::jlimit (-1.0f, 1.0f, v * (1.0f + fmEnv * 0.4f));
 
-                const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
                 const float y = inner.getCentreY() - v * inner.getHeight() * 0.45f;
 
                 if (s == 0)
-                    path.startNewSubPath (x, y);
+                    sumPath.startNewSubPath (x, y);
                 else
-                    path.lineTo (x, y);
+                    sumPath.lineTo (x, y);
             }
 
+            g.setColour (smoove::ui::Palette::textSecondary.withAlpha (0.45f));
+
+            for (int i = 0; i < 3; ++i)
+                if (oscUsed[i])
+                    g.strokePath (oscPath[i], juce::PathStrokeType (1.0f));
+
             g.setColour (smoove::ui::Palette::accentTeal);
-            g.strokePath (path, juce::PathStrokeType (1.4f));
+            g.strokePath (sumPath, juce::PathStrokeType (1.6f));
         }
 
     private:

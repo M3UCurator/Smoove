@@ -1069,9 +1069,9 @@ void FMSynthAudioProcessorEditor::resized()
 
         //== Tone & Grit =====================================================
         {
+            // Top-align every column so the first row of each card shares a line.
             auto inner = gritCard.getContentBounds();
-            inner = inner.withSizeKeepingCentre (
-                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            inner = inner.withHeight (juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
             gritToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (1, 0));
             inner.removeFromTop (rowGap);
 
@@ -1084,8 +1084,7 @@ void FMSynthAudioProcessorEditor::resized()
         //== Chorus ==========================================================
         {
             auto inner = chorusCard.getContentBounds();
-            inner = inner.withSizeKeepingCentre (
-                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            inner = inner.withHeight (juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
             chorusToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (1, 0));
             inner.removeFromTop (rowGap);
 
@@ -1098,9 +1097,8 @@ void FMSynthAudioProcessorEditor::resized()
         //== Delay ===========================================================
         {
             auto inner = delayCard.getContentBounds();
-            inner = inner.withSizeKeepingCentre (
-                inner.getWidth(), juce::jmin (inner.getHeight(),
-                                              choiceH * 2 + 6 + rowGap + knobH));
+            inner = inner.withHeight (juce::jmin (inner.getHeight(),
+                                                  choiceH * 2 + 6 + rowGap + knobH));
 
             auto toggleRow = inner.removeFromTop (choiceH);
             delayToggles[0]->setBounds (toggleRow.removeFromLeft (toggleRow.getWidth() / 2).reduced (1, 0));
@@ -1121,8 +1119,7 @@ void FMSynthAudioProcessorEditor::resized()
         //== Master Polish ===================================================
         {
             auto inner = masterCard.getContentBounds();
-            inner = inner.withSizeKeepingCentre (
-                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            inner = inner.withHeight (juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
             masterChoices[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
             inner.removeFromTop (rowGap);
 
