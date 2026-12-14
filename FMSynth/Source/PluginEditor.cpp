@@ -176,7 +176,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
     for (auto* card : { &browseCard, &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
                          &ampEnvCard, &filterCard, &modCard, &fxBanner,
-                         &chorusCard, &delayCard, &driveCard, &eqCard, &masterCard })
+                         &gritCard, &chorusCard, &delayCard, &masterCard })
         content.addAndMakeVisible (*card);
 
     auto addKnob = [this] (const juce::String& id, const juce::String& text,
@@ -284,51 +284,36 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addKnob ("mod_sustain", "SUSTAIN", modKnobs, modEnvCard);
     addKnob ("mod_release", "RELEASE", modKnobs, modEnvCard);
 
-    //== FX page =============================================================
-    addChoice ("chorusVoices",   "VOICES",  chorusChoices, chorusCard, true);
-    addKnob   ("chorusRate",     "RATE",    chorusKnobs, chorusCard);
-    addKnob   ("chorusDepth",    "DEPTH",   chorusKnobs, chorusCard);
-    addKnob   ("chorusMix",      "MIX",     chorusKnobs, chorusCard);
-    addKnob   ("chorusSpread",   "SPREAD",  chorusKnobs, chorusCard);
-    addKnob   ("chorusFeedback", "FDBK",    chorusKnobs, chorusCard);
-    addKnob   ("chorusLowCut",   "LOW CUT", chorusKnobs, chorusCard);
+    //== FX page: four stages, in signal order ===============================
+    // 1. Tone & Grit
+    addToggle ("grit_on",      "ON",       gritToggles, gritCard);
+    addKnob   ("grit_drive",   "DRIVE",    gritKnobs, gritCard);
+    addKnob   ("grit_tone",    "TONE",     gritKnobs, gritCard);
+    addKnob   ("grit_low_cut", "LOW CUT",  gritKnobs, gritCard);
 
-    addToggle ("delaySync",      "SYNC",     delayToggles, delayCard);
-    addToggle ("delayPingPong",  "PINGPONG", delayToggles, delayCard);
-    addToggle ("delayBypass",    "BYPASS",   delayToggles, delayCard);
-    addChoice ("delayDiv",       "DIV",      delayChoices, delayCard, true);
-    addKnob   ("delayTime",      "TIME",     delayKnobs, delayCard);
-    addKnob   ("delayFeedback",  "FDBK",     delayKnobs, delayCard);
-    addKnob   ("delayDamping",   "DAMP",     delayKnobs, delayCard);
-    addKnob   ("delayWidth",     "WIDTH",    delayKnobs, delayCard);
-    addKnob   ("delayMix",       "MIX",      delayKnobs, delayCard);
+    // 2. Chorus
+    addToggle ("chorus_on",    "ON",       chorusToggles, chorusCard);
+    addKnob   ("chorus_rate",  "RATE",     chorusKnobs, chorusCard);
+    addKnob   ("chorus_depth", "DEPTH",    chorusKnobs, chorusCard);
+    addKnob   ("chorus_mix",   "MIX",      chorusKnobs, chorusCard);
 
-    addChoice ("satType",        "TYPE",     satChoices, driveCard, true);
-    addChoice ("satPostFilter",  "POST",     satChoices, driveCard, true);
-    addKnob   ("satDrive",       "DRIVE",    satKnobs, driveCard);
-    addKnob   ("satTone",        "TONE",     satKnobs, driveCard);
-    addKnob   ("satMix",         "MIX",      satKnobs, driveCard);
-    addKnob   ("satBias",        "BIAS",     satKnobs, driveCard);
+    // 3. Delay
+    addToggle ("delay_on",        "ON",        delayToggles, delayCard);
+    addToggle ("delay_sync",      "SYNC",      delayToggles, delayCard);
+    addToggle ("delay_ping_pong", "PING-PONG", delayToggles, delayCard);
+    addChoice ("delay_div",       "DIV",       delayChoices, delayCard, true);
+    addKnob   ("delay_feedback",  "FEEDBACK",  delayKnobs, delayCard);
+    addKnob   ("delay_mix",       "MIX",       delayKnobs, delayCard);
+    addKnob   ("delay_time",      "TIME",      delayKnobs, delayCard);
 
-    addToggle ("masterClip",     "CLIP",     masterToggles, masterCard);
-    addKnob   ("masterGain",     "GAIN",     masterKnobs, masterCard);
-    addKnob   ("masterCeiling",  "CEILING",  masterKnobs, masterCard);
-    addKnob   ("masterRelease",  "RELEASE",  masterKnobs, masterCard);
-    addKnob   ("masterMix",      "MIX",      masterKnobs, masterCard);
-    addKnob   ("master_tone",    "TONE",     masterKnobs, masterCard);
-    addKnob   ("master_width",   "WIDTH",    masterKnobs, masterCard);
+    // 4. Master Polish
+    addChoice ("master_mode",    "MODE",    masterChoices, masterCard, true);
+    addKnob   ("master_gain",    "GAIN",    masterKnobs, masterCard);
+    addKnob   ("master_ceiling", "CEILING", masterKnobs, masterCard);
 
-    addToggle ("eqBypass",       "BYPASS",   eqToggles, eqCard);
-    addKnob   ("eqLowFreq",      "LOW F",    eqKnobs, eqCard);
-    addKnob   ("eqLowGain",      "LOW G",    eqKnobs, eqCard);
-    addKnob   ("eqMidFreq",      "MID F",    eqKnobs, eqCard);
-    addKnob   ("eqMidGain",      "MID G",    eqKnobs, eqCard);
-    addKnob   ("eqMidQ",         "MID Q",    eqKnobs, eqCard);
-    addKnob   ("eqHighFreq",     "HIGH F",   eqKnobs, eqCard);
-    addKnob   ("eqHighGain",     "HIGH G",   eqKnobs, eqCard);
-    addKnob   ("eqMix",          "MIX",      eqKnobs, eqCard);
-
-    eqCard.addAndMakeVisible (eqCurve);
+    // The delay time and the beat division are each active in one mode only.
+    processor.apvts.addParameterListener ("delay_sync", this);
+    updateDelayModeUi();
 
 
     //== Performance macros ==================================================
@@ -594,6 +579,7 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
 
 FMSynthAudioProcessorEditor::~FMSynthAudioProcessorEditor()
 {
+    processor.apvts.removeParameterListener ("delay_sync", this);
     processor.presetChangeBroadcaster.removeChangeListener (this);
     stopTimer();
 
@@ -650,13 +636,42 @@ void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaste
     updateAddModButtonState();
 }
 
+void FMSynthAudioProcessorEditor::parameterChanged (const juce::String& parameterID, float)
+{
+    if (parameterID != "delay_sync")
+        return;
+
+    // Automation can call this from the audio thread; move the UI change to
+    // the message thread and guard the editor with a safe pointer.
+    juce::Component::SafePointer<FMSynthAudioProcessorEditor> safe (this);
+    juce::MessageManager::callAsync ([safe]
+    {
+        if (safe != nullptr)
+            safe->updateDelayModeUi();
+    });
+}
+
+void FMSynthAudioProcessorEditor::updateDelayModeUi()
+{
+    if (delayKnobs.size() < 3 || delayChoices.isEmpty())
+        return;
+
+    const bool sync = processor.apvts.getRawParameterValue ("delay_sync")->load() > 0.5f;
+
+    delayKnobs[2]->setEnabled (! sync);
+    delayKnobs[2]->setAlpha (sync ? 0.45f : 1.0f);
+
+    delayChoices[0]->setEnabled (sync);
+    delayChoices[0]->setAlpha (sync ? 1.0f : 0.45f);
+}
+
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
 {
     for (auto* card : { &oscCard, &fmCard, &lfoCard, &modEnvCard, &utilCard,
                          &ampEnvCard, &filterCard, &modCard })
         card->setVisible (synthPage);
 
-    for (auto* card : { &fxBanner, &chorusCard, &delayCard, &driveCard, &eqCard, &masterCard })
+    for (auto* card : { &fxBanner, &gritCard, &chorusCard, &delayCard, &masterCard })
         card->setVisible (! synthPage);
 
     synthTab.setToggleState (synthPage, juce::dontSendNotification);
@@ -1120,25 +1135,20 @@ void FMSynthAudioProcessorEditor::resized()
         filterGraph.setBounds (graphArea.reduced (2, 2));
     }
 
-    //== FX page: banner + five symmetric rack columns =======================
+    //== FX page: banner + four stage columns, in signal order ==============
     {
         auto fxArea = wb.workspace;
         fxBanner.setBounds (fxArea.removeFromTop (46));
         fxArea.removeFromTop (6);
 
-        const auto cols = smoove::ui::splitHorizontal<5> (fxArea, 6);
-        chorusCard.setBounds (cols[0]);
-        eqCard.setBounds     (cols[1]);
+        const auto cols = smoove::ui::splitHorizontal<4> (fxArea, 8);
+        gritCard.setBounds   (cols[0]);
+        chorusCard.setBounds (cols[1]);
         delayCard.setBounds  (cols[2]);
-        driveCard.setBounds  (cols[3]);
-        masterCard.setBounds (cols[4]);
+        masterCard.setBounds (cols[3]);
 
-        // One standard dial size and a shared rhythm across the whole rack.
-        // Each knob cell keeps the same compact "caption + dial + read-out"
-        // height and sits at the top of its row. The first read-out then keeps
-        // a fixed distance from the combo row above it, at every window size.
         constexpr int rowGap    = 8;
-        constexpr int colGap    = 8;
+        constexpr int colGap    = 6;
         constexpr int choiceH   = 24;
         constexpr int maxDialPx = 52;
         constexpr int knobH     = maxDialPx + 3 * 9 + 8;
@@ -1148,115 +1158,69 @@ void FMSynthAudioProcessorEditor::resized()
             return cell.withHeight (juce::jmin (cell.getHeight(), knobH)).reduced (1, 0);
         };
 
+        //== Tone & Grit =====================================================
+        {
+            auto inner = gritCard.getContentBounds();
+            inner = inner.withSizeKeepingCentre (
+                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            gritToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (1, 0));
+            inner.removeFromTop (rowGap);
+
+            const auto slots = smoove::ui::splitHorizontal<3> (inner.removeFromTop (knobH), colGap);
+
+            for (int i = 0; i < 3; ++i)
+                gritKnobs[i]->setBounds (knobCell (slots[(size_t) i]));
+        }
+
         //== Chorus ==========================================================
         {
             auto inner = chorusCard.getContentBounds();
-
-            chorusChoices[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
+            inner = inner.withSizeKeepingCentre (
+                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            chorusToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (1, 0));
             inner.removeFromTop (rowGap);
 
-            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
+            const auto slots = smoove::ui::splitHorizontal<3> (inner.removeFromTop (knobH), colGap);
 
-            for (int row = 0; row < 3; ++row)
-            {
-                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
-
-                for (int col = 0; col < 2; ++col)
-                    chorusKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
-            }
+            for (int i = 0; i < 3; ++i)
+                chorusKnobs[i]->setBounds (knobCell (slots[(size_t) i]));
         }
 
         //== Delay ===========================================================
         {
             auto inner = delayCard.getContentBounds();
-
-            auto strip = inner.removeFromTop (choiceH);
-            delayToggles[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (1, 0));
-            delayChoices[0]->setBounds (strip.reduced (1, 0));
-            inner.removeFromTop (6);
+            inner = inner.withSizeKeepingCentre (
+                inner.getWidth(), juce::jmin (inner.getHeight(),
+                                              choiceH * 2 + 6 + rowGap + knobH));
 
             auto toggleRow = inner.removeFromTop (choiceH);
-            delayToggles[1]->setBounds (toggleRow.removeFromLeft (toggleRow.getWidth() / 2).reduced (1, 0));
-            delayToggles[2]->setBounds (toggleRow.reduced (1, 0));
+            delayToggles[0]->setBounds (toggleRow.removeFromLeft (toggleRow.getWidth() / 2).reduced (1, 0));
+            delayToggles[1]->setBounds (toggleRow.reduced (1, 0));
+            inner.removeFromTop (6);
+
+            auto divRow = inner.removeFromTop (choiceH);
+            delayChoices[0]->setBounds (divRow.removeFromLeft (divRow.getWidth() * 2 / 3).reduced (2, 0));
+            delayToggles[2]->setBounds (divRow.reduced (1, 0));
             inner.removeFromTop (rowGap);
 
-            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
+            const auto slots = smoove::ui::splitHorizontal<3> (inner.removeFromTop (knobH), colGap);
 
-            for (int row = 0; row < 2; ++row)
-            {
-                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
-
-                for (int col = 0; col < 2; ++col)
-                    delayKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
-            }
-
-            // Odd knob out: centred in the last row so it keeps the same dial size.
-            auto lastRow = rows[2];
-            lastRow = lastRow.withSizeKeepingCentre (lastRow.getWidth() / 2, lastRow.getHeight());
-            delayKnobs[4]->setBounds (knobCell (lastRow));
+            for (int i = 0; i < 3; ++i)
+                delayKnobs[i]->setBounds (knobCell (slots[(size_t) i]));
         }
 
-        //== Saturation: drive/tone on top, mix/bias below ===================
-        {
-            auto inner = driveCard.getContentBounds();
-
-            auto strip = inner.removeFromTop (choiceH);
-            satChoices[0]->setBounds (strip.removeFromLeft (strip.getWidth() / 2).reduced (2, 0));
-            satChoices[1]->setBounds (strip.reduced (2, 0));
-            inner.removeFromTop (rowGap);
-
-            const auto rows = smoove::ui::splitVertical<2> (inner, rowGap);
-
-            for (int row = 0; row < 2; ++row)
-            {
-                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
-
-                for (int col = 0; col < 2; ++col)
-                    satKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
-            }
-        }
-
-        //== Master output ===================================================
+        //== Master Polish ===================================================
         {
             auto inner = masterCard.getContentBounds();
-
-            // CLIP is the only control on this strip, so it fills the row.
-            masterToggles[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
+            inner = inner.withSizeKeepingCentre (
+                inner.getWidth(), juce::jmin (inner.getHeight(), choiceH + rowGap + knobH));
+            masterChoices[0]->setBounds (inner.removeFromTop (choiceH).reduced (2, 0));
             inner.removeFromTop (rowGap);
 
-            const auto rows = smoove::ui::splitVertical<3> (inner, rowGap);
+            const auto slots = smoove::ui::splitHorizontal<2> (inner.removeFromTop (knobH), colGap);
 
-            for (int row = 0; row < 3; ++row)
-            {
-                const auto slots = smoove::ui::splitHorizontal<2> (rows[(size_t) row], colGap);
-
-                for (int col = 0; col < 2; ++col)
-                    masterKnobs[row * 2 + col]->setBounds (knobCell (slots[(size_t) col]));
-            }
-        }
-
-        //== Equalizer =======================================================
-        {
-            auto inner = eqCard.getContentBounds();
-
-            // Two standard knob rows sit on the floor of the card; the response
-            // curve takes whatever height is left instead of leaving a gap.
-            const auto rows = smoove::ui::splitVertical<2> (inner.removeFromBottom (knobH * 2 + rowGap),
-                                                           rowGap);
-            inner.removeFromBottom (rowGap);
-            const auto bypassRow = inner.removeFromBottom (choiceH);
-            inner.removeFromBottom (rowGap);
-
-            eqCurve.setBounds (inner.reduced (0, 2));
-            eqToggles[0]->setBounds (bypassRow.reduced (1, 0));
-
-            for (int row = 0; row < 2; ++row)
-            {
-                const auto slots = smoove::ui::splitHorizontal<4> (rows[(size_t) row], 4);
-
-                for (int col = 0; col < 4; ++col)
-                    eqKnobs[row * 4 + col]->setBounds (knobCell (slots[(size_t) col]));
-            }
+            for (int i = 0; i < 2; ++i)
+                masterKnobs[i]->setBounds (knobCell (slots[(size_t) i]));
         }
     }
 

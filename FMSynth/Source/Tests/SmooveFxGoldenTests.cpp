@@ -63,60 +63,40 @@ namespace
 
     void applyFullFx (smoove::dsp::FxChainParams& p)
     {
-        p.chorusVoices = 3;          // 4 voices
+        p.gritOn = true;
+        p.gritDrive = 35.0f;
+        p.gritTone = 4.0f;
+        p.gritLowCut = 120.0f;
+
+        p.chorusOn = true;
         p.chorusRate = 1.1f;
-        p.chorusDepth = 0.45f;
-        p.chorusMix = 0.35f;
-        p.chorusSpread = 0.8f;
-        p.chorusFeedback = 0.15f;
-        p.chorusLowCut = 150.0f;
+        p.chorusDepth = 45.0f;
+        p.chorusMix = 35.0f;
 
-        p.eqBypass = false;
-        p.eqMix = 1.0f;
-        p.eqLowFreq = 120.0f;   p.eqLowGain = 3.0f;
-        p.eqMidFreq = 900.0f;   p.eqMidGain = -2.5f; p.eqMidQ = 1.2f;
-        p.eqHighFreq = 6000.0f; p.eqHighGain = 2.0f;
-
-        p.delayBypass = false;
+        p.delayOn = true;
         p.delaySync = true;
-        p.delayDiv = 4;          // 1/8 note -> 0.25 s at 120 BPM
-        p.delayFeedback = 0.42f;
-        p.delayDamping = 0.35f;
-        p.delayWidth = 0.9f;
-        p.delayMix = 0.35f;
+        p.delayDiv = 1;          // 1/8 note -> 0.25 s at 120 BPM
+        p.delayFeedback = 42.0f;
+        p.delayMix = 35.0f;
         p.delayPingPong = false;
         p.bpm = 120.0;
 
-        p.satType = 1;           // soft tube
-        p.satDrive = 0.55f;
-        p.satTone = 0.4f;
-        p.satBias = 0.1f;
-        p.satPostFilter = 1;     // LP 16 kHz
-        p.satMix = 1.0f;
-
         p.masterGain = -2.0f;
+        p.masterMode = 0;        // limiter
         p.masterCeiling = -1.0f;
-        p.masterRelease = 0.12f;
-        p.masterMix = 1.0f;
-        p.masterTone = 0.15f;
-        p.masterWidth = 1.1f;
-        p.masterClip = false;
     }
 
     void applyBypassFx (smoove::dsp::FxChainParams& p)
     {
-        p.chorusVoices = 0;
+        p.gritOn = false;
+        p.gritDrive = 0.0f;
+        p.chorusOn = false;
         p.chorusMix = 0.0f;
-        p.eqBypass = true;
-        p.delayBypass = true;
+        p.delayOn = false;
         p.delayMix = 0.0f;
-        p.satType = 0;
-        p.satDrive = 0.0f;
         p.masterGain = -6.0f;
+        p.masterMode = 0;
         p.masterCeiling = 0.0f;
-        p.masterMix = 1.0f;
-        p.masterTone = 0.0f;
-        p.masterWidth = 1.0f;
     }
 
     void computeFeatures (const juce::AudioBuffer<float>& b, double sampleRate, Features& f)
@@ -458,41 +438,36 @@ int main (int argc, char** argv)
         };
 
         checkCase ("chorus mix",
-            [] (auto& p) { p.chorusVoices = 3; p.chorusMix = 0.0f; },
-            [] (auto& p) { p.chorusMix = 0.5f; });
+            [] (auto& p) { p.chorusOn = true; p.chorusMix = 0.0f; },
+            [] (auto& p) { p.chorusMix = 50.0f; });
 
-        checkCase ("chorus voices",
-            [] (auto& p) { p.chorusVoices = 0; p.chorusMix = 0.6f; },
-            [] (auto& p) { p.chorusVoices = 3; });
+        checkCase ("chorus on",
+            [] (auto& p) { p.chorusOn = false; p.chorusMix = 60.0f; },
+            [] (auto& p) { p.chorusOn = true; });
 
         checkCase ("delay mix",
-            [] (auto& p) { p.delayBypass = false; p.delaySync = true; p.delayMix = 0.0f; },
-            [] (auto& p) { p.delayMix = 0.5f; });
+            [] (auto& p) { p.delayOn = true; p.delaySync = true; p.delayMix = 0.0f; },
+            [] (auto& p) { p.delayMix = 50.0f; });
 
-        checkCase ("delay bypass",
-            [] (auto& p) { p.delayBypass = false; p.delaySync = true; p.delayMix = 0.5f; },
-            [] (auto& p) { p.delayBypass = true; });
+        checkCase ("delay on",
+            [] (auto& p) { p.delayOn = false; p.delaySync = true; p.delayMix = 50.0f; },
+            [] (auto& p) { p.delayOn = true; });
 
-        checkCase ("eq bypass",
-            [] (auto& p)
-            {
-                p.eqBypass = true;
-                p.eqLowGain = 6.0f;
-                p.eqHighGain = -6.0f;
-            },
-            [] (auto& p) { p.eqBypass = false; });
+        checkCase ("grit on",
+            [] (auto& p) { p.gritOn = false; p.gritDrive = 60.0f; },
+            [] (auto& p) { p.gritOn = true; });
 
-        checkCase ("saturation drive",
-            [] (auto& p) { p.satType = 1; p.satDrive = 0.0f; },
-            [] (auto& p) { p.satDrive = 0.6f; });
+        checkCase ("grit drive",
+            [] (auto& p) { p.gritOn = true; p.gritDrive = 0.0f; },
+            [] (auto& p) { p.gritDrive = 60.0f; });
 
-        checkCase ("master width",
-            [] (auto& p) { p.masterWidth = 1.0f; },
-            [] (auto& p) { p.masterWidth = 2.0f; });
+        checkCase ("master mode",
+            [] (auto& p) { p.masterMode = 0; },
+            [] (auto& p) { p.masterMode = 1; });
 
-        checkCase ("master tone",
-            [] (auto& p) { p.masterTone = 0.0f; },
-            [] (auto& p) { p.masterTone = 1.0f; });
+        checkCase ("master ceiling",
+            [] (auto& p) { p.masterCeiling = -1.0f; },
+            [] (auto& p) { p.masterCeiling = -3.0f; });
     }
 
     if (failures == 0)

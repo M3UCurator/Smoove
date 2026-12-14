@@ -169,7 +169,7 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     //== Matrix FX-mix modulation ============================================
     // Voices write their latest FX MIX destination here; the strongest value
-    // drives the global chorus, delay and saturation mixes.
+    // drives the global chorus and delay mixes.
     float fxMixMod = 0.0f;
 
     for (int i = 0; i < synth.getNumVoices(); ++i)
@@ -189,48 +189,31 @@ void FMSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     smoove::dsp::FxChainParams fxParams;
 
-    fxParams.chorusRate     = param ("chorusRate");
-    fxParams.chorusDepth    = param ("chorusDepth");
-    fxParams.chorusMix      = param ("chorusMix");
-    fxParams.chorusVoices   = (int) param ("chorusVoices");
-    fxParams.chorusSpread   = param ("chorusSpread");
-    fxParams.chorusFeedback = param ("chorusFeedback");
-    fxParams.chorusLowCut   = param ("chorusLowCut");
+    // Stage 1: Tone & Grit
+    fxParams.gritOn     = param ("grit_on") > 0.5f;
+    fxParams.gritDrive  = param ("grit_drive");
+    fxParams.gritTone   = param ("grit_tone");
+    fxParams.gritLowCut = param ("grit_low_cut");
 
-    fxParams.eqBypass   = param ("eqBypass") > 0.5f;
-    fxParams.eqMix      = param ("eqMix");
-    fxParams.eqLowFreq  = param ("eqLowFreq");
-    fxParams.eqLowGain  = param ("eqLowGain");
-    fxParams.eqMidFreq  = param ("eqMidFreq");
-    fxParams.eqMidGain  = param ("eqMidGain");
-    fxParams.eqMidQ     = param ("eqMidQ");
-    fxParams.eqHighFreq = param ("eqHighFreq");
-    fxParams.eqHighGain = param ("eqHighGain");
+    // Stage 2: Chorus
+    fxParams.chorusOn    = param ("chorus_on") > 0.5f;
+    fxParams.chorusRate  = param ("chorus_rate");
+    fxParams.chorusDepth = param ("chorus_depth");
+    fxParams.chorusMix   = param ("chorus_mix");
 
-    fxParams.delayBypass   = param ("delayBypass") > 0.5f;
-    fxParams.delaySync     = param ("delaySync") > 0.5f;
-    fxParams.delayPingPong = param ("delayPingPong") > 0.5f;
-    fxParams.delayDiv      = (int) param ("delayDiv");
-    fxParams.delayTime     = param ("delayTime");
-    fxParams.delayFeedback = param ("delayFeedback");
-    fxParams.delayDamping  = param ("delayDamping");
-    fxParams.delayWidth    = param ("delayWidth");
-    fxParams.delayMix      = param ("delayMix");
+    // Stage 3: Delay
+    fxParams.delayOn       = param ("delay_on") > 0.5f;
+    fxParams.delaySync     = param ("delay_sync") > 0.5f;
+    fxParams.delayPingPong = param ("delay_ping_pong") > 0.5f;
+    fxParams.delayDiv      = (int) param ("delay_div");
+    fxParams.delayTime     = param ("delay_time");
+    fxParams.delayFeedback = param ("delay_feedback");
+    fxParams.delayMix      = param ("delay_mix");
 
-    fxParams.satType       = (int) param ("satType");
-    fxParams.satDrive      = param ("satDrive");
-    fxParams.satTone       = param ("satTone");
-    fxParams.satBias       = param ("satBias");
-    fxParams.satPostFilter = (int) param ("satPostFilter");
-    fxParams.satMix        = param ("satMix");
-
-    fxParams.masterGain    = param ("masterGain");
-    fxParams.masterClip    = param ("masterClip") > 0.5f;
-    fxParams.masterCeiling = param ("masterCeiling");
-    fxParams.masterRelease = param ("masterRelease");
-    fxParams.masterMix     = param ("masterMix");
-    fxParams.masterTone    = param ("master_tone");
-    fxParams.masterWidth   = param ("master_width");
+    // Stage 4: Master Polish
+    fxParams.masterGain    = param ("master_gain");
+    fxParams.masterMode    = (int) param ("master_mode");
+    fxParams.masterCeiling = param ("master_ceiling");
     fxParams.bpm           = bpm;
 
     fxChain.process (synthBuffer, fxParams, fxMixMod);

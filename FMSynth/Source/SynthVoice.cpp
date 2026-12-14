@@ -1,3 +1,4 @@
+#pragma GCC optimize ("O3,unroll-loops")
 #include "SynthVoice.h"
 
 namespace
@@ -339,6 +340,7 @@ void SynthVoice::controllerMoved (int controllerNumber, int newValue)
 }
 
 //==============================================================================
+#pragma GCC optimize ("O3,unroll-loops")
 void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples)
 {
     if (! isVoiceActive() || currentNote < 0 || params.oscWave[0] == nullptr

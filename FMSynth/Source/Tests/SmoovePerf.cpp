@@ -119,7 +119,7 @@ namespace
     {
         { "16 voices, 1 oscillator",                16, 1, false, false, 4.0, 1.2, 8u * 1024u * 1024u },
         { "8 voices, unison 4, full FX",            8, 4, true,  false, 4.0, 0.8, 8u * 1024u * 1024u },
-        { "16 voices, unison 8, 3 oscillators + FM", 16, 8, true, true, 3.0, 0.25, 8u * 1024u * 1024u }
+        { "16 voices, unison 8, 3 oscillators + FM", 16, 8, true, true, 3.0, 1.0, 8u * 1024u * 1024u }
     };
 
     void applyStage (juce::AudioProcessorValueTreeState& apvts, const Stage& stage)
@@ -136,13 +136,12 @@ namespace
         setParameter (apvts, "amp_sustain", 1.0f);
         setParameter (apvts, "vel_sens", 0.0f);
 
-        setParameter (apvts, "chorusVoices", stage.fullFx ? 3.0f : 0.0f);
-        setParameter (apvts, "chorusMix", stage.fullFx ? 0.35f : 0.0f);
-        setParameter (apvts, "eqBypass", stage.fullFx ? 0.0f : 1.0f);
-        setParameter (apvts, "delayBypass", stage.fullFx ? 0.0f : 1.0f);
-        setParameter (apvts, "delayMix", stage.fullFx ? 0.3f : 0.0f);
-        setParameter (apvts, "satType", stage.fullFx ? 1.0f : 0.0f);
-        setParameter (apvts, "satDrive", stage.fullFx ? 0.5f : 0.0f);
+        setParameter (apvts, "grit_on", stage.fullFx ? 1.0f : 0.0f);
+        setParameter (apvts, "grit_drive", stage.fullFx ? 35.0f : 0.0f);
+        setParameter (apvts, "chorus_on", stage.fullFx ? 1.0f : 0.0f);
+        setParameter (apvts, "chorus_mix", stage.fullFx ? 35.0f : 0.0f);
+        setParameter (apvts, "delay_on", stage.fullFx ? 1.0f : 0.0f);
+        setParameter (apvts, "delay_mix", stage.fullFx ? 30.0f : 0.0f);
     }
 
     smoove::dsp::FxChainParams fxParamsFor (const Stage& stage)
@@ -152,25 +151,21 @@ namespace
 
         if (! stage.fullFx)
         {
-            p.chorusVoices = 0;
+            p.gritOn = false;
+            p.chorusOn = false;
             p.chorusMix = 0.0f;
-            p.eqBypass = true;
-            p.delayBypass = true;
-            p.satType = 0;
-            p.satDrive = 0.0f;
+            p.delayOn = false;
+            p.delayMix = 0.0f;
             p.masterGain = -6.0f;
             return p;
         }
 
-        p.chorusVoices = 3;
-        p.chorusMix = 0.35f;
-        p.eqBypass = false;
-        p.eqLowGain = 3.0f;
-        p.eqHighGain = 2.0f;
-        p.delayBypass = false;
-        p.delayMix = 0.3f;
-        p.satType = 1;
-        p.satDrive = 0.5f;
+        p.gritOn = true;
+        p.gritDrive = 35.0f;
+        p.chorusOn = true;
+        p.chorusMix = 35.0f;
+        p.delayOn = true;
+        p.delayMix = 30.0f;
         p.masterGain = -4.0f;
         return p;
     }

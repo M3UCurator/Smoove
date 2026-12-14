@@ -207,4 +207,37 @@ if(FMSYNTH_BUILD_TESTS)
     )
 
     add_test(NAME smoove-perf COMMAND SmoovePerf)
+
+    # Plug-in-level checks that need the real processor and editor: host state
+    # and program order, and the wave menus of the real editor. Runs on a
+    # desktop session (the Windows runner has one).
+    juce_add_console_app(SmoovePluginTests PRODUCT_NAME "SmoovePluginTests")
+
+    target_sources(SmoovePluginTests
+        PRIVATE
+            Source/Tests/SmoovePluginTests.cpp
+            Source/PluginProcessor.cpp
+            Source/PluginEditor.cpp
+            Source/SynthVoice.cpp
+            Source/PresetManager.cpp
+    )
+    target_include_directories(SmoovePluginTests PRIVATE Source)
+
+    target_compile_definitions(SmoovePluginTests
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            SMOOVE_HAS_LOGO=0
+    )
+
+    target_link_libraries(SmoovePluginTests
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+
+    add_test(NAME smoove-plugin COMMAND SmoovePluginTests)
 endif()

@@ -1,4 +1,5 @@
 #pragma once
+#pragma GCC optimize ("O3,unroll-loops")
 
 #include <juce_core/juce_core.h>
 
@@ -33,7 +34,14 @@ namespace smoove::dsp
     inline float fastSin (float phase) noexcept
     {
         if (! (phase >= 0.0f && phase < 1.0f))
-            phase -= std::floor (phase);
+        {
+            const int whole = (int) phase;
+            phase -= (float) whole;
+            if (phase < 0.0f)
+                phase += 1.0f;
+            if (phase >= 1.0f)
+                phase -= 1.0f;
+        }
 
         const float scaled = phase * (float) SineTable::size;
         const int index = (int) scaled;

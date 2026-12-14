@@ -22,7 +22,8 @@
 class FMSynthAudioProcessorEditor : public juce::AudioProcessorEditor,
                                     private juce::ListBoxModel,
                                     private juce::Timer,
-                                    private juce::ChangeListener
+                                    private juce::ChangeListener,
+                                    private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     explicit FMSynthAudioProcessorEditor (FMSynthAudioProcessor&);
@@ -151,6 +152,8 @@ private:
                 state, paramId, box);
 
             box.setJustificationType (juce::Justification::centred);
+            // The parameter id gives tests and automation a stable handle.
+            box.setComponentID (paramId);
             box.setTitle (displayName.isNotEmpty() ? displayName : paramId);
             box.setDescription ((displayName.isNotEmpty() ? displayName : paramId) + " - choose from the list");
             addAndMakeVisible (box);
@@ -718,6 +721,11 @@ private:
     void rememberEditorSize();
     void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void parameterChanged (const juce::String& parameterID, float newValue) override;
+
+    /** Time only applies in free mode, and the beat division only in sync
+        mode. Greying out the control that has no effect keeps the card honest. */
+    void updateDelayModeUi();
 
     void setPage (bool synthPage);
     void applyUiScale (int percent);
@@ -752,13 +760,12 @@ private:
     ModuleCard filterCard   { "FILTER" };
     ModuleCard modCard      { "MOD MATRIX" };
 
-    ModuleCard fxBanner     { "FX RACK & SIGNAL CHAIN",
-                              "CHORUS  ->  EQUALISER  ->  DELAY  ->  SATURATION  ->  MASTER LIMITER" };
-    ModuleCard chorusCard   { "CHORUS", "Stereo Modulated Chorus" };
-    ModuleCard delayCard    { "DELAY", "Tempo-Synced Delay" };
-    ModuleCard driveCard    { "SATURATION", "Analog Drive & Saturation" };
-    ModuleCard eqCard       { "EQUALIZER", "3-Band Parametric EQ" };
-    ModuleCard masterCard   { "MASTER LIMITER", "Master Output & Limiter" };
+    ModuleCard fxBanner     { "FX CHAIN & SIGNAL PATH",
+                              "TONE & GRIT  ->  CHORUS  ->  DELAY  ->  MASTER POLISH" };
+    ModuleCard gritCard     { "TONE & GRIT", "Warmth & Low Cut" };
+    ModuleCard chorusCard   { "CHORUS", "Stereo Modulation" };
+    ModuleCard delayCard    { "DELAY", "Rhythm & Ambience" };
+    ModuleCard masterCard   { "MASTER POLISH", "Level & Clip Protection" };
 
     juce::OwnedArray<ParamChoice> oscWave;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel, oscSub, oscNoise;
@@ -774,17 +781,15 @@ private:
     juce::OwnedArray<ParamKnob>   ampKnobs, modKnobs;
     juce::OwnedArray<ParamChoice> unisonChoice;
     juce::OwnedArray<ParamKnob>   macroKnobs;
-    juce::OwnedArray<ParamChoice> chorusChoices;
+    juce::OwnedArray<ParamToggle> gritToggles;
+    juce::OwnedArray<ParamKnob>   gritKnobs;
+    juce::OwnedArray<ParamToggle> chorusToggles;
     juce::OwnedArray<ParamKnob>   chorusKnobs;
     juce::OwnedArray<ParamToggle> delayToggles;
     juce::OwnedArray<ParamChoice> delayChoices;
     juce::OwnedArray<ParamKnob>   delayKnobs;
-    juce::OwnedArray<ParamChoice> satChoices;
-    juce::OwnedArray<ParamKnob>   satKnobs;
+    juce::OwnedArray<ParamChoice> masterChoices;
     juce::OwnedArray<ParamKnob>   masterKnobs;
-    juce::OwnedArray<ParamToggle> masterToggles;
-    juce::OwnedArray<ParamKnob>   eqKnobs;
-    juce::OwnedArray<ParamToggle> eqToggles;
 
     juce::ComboBox presetBox;
     juce::TextEditor presetSearch;
@@ -812,94 +817,6 @@ private:
     ParamGraph lfoGraph    { processor, ParamGraph::lfoWave };
     ParamGraph routingGraph{ processor, ParamGraph::routing };
 
-    //== Live 3-band EQ curve =================================================
-    struct EqCurve : public juce::Component, private juce::Timer
-    {
-        explicit EqCurve (FMSynthAudioProcessor& p) : proc (p) { startTimerHz (15); }
-
-        float param (const char* id, float fallback) const
-        {
-            if (auto* p = proc.apvts.getRawParameterValue (id))
-                return p->load();
-
-            return fallback;
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            auto b = getLocalBounds().toFloat();
-
-            g.setColour (smoove::ui::Palette::bgDeep);
-            g.fillRoundedRectangle (b, 3.0f);
-            g.setColour (smoove::ui::Palette::borderSubtle);
-            g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
-
-            if (b.getWidth() < 24.0f || b.getHeight() < 16.0f)
-                return;
-
-            auto inner = b.reduced (7.0f, 5.0f);
-
-            // +-12 dB grid at 4 dB steps, with 0 dB brighter.
-            for (int dB = -12; dB <= 12; dB += 4)
-            {
-                const float y = inner.getCentreY() - (float) dB / 12.0f * inner.getHeight() * 0.5f;
-
-                g.setColour (dB == 0 ? smoove::ui::Palette::borderStrong
-                                      : smoove::ui::Palette::borderSubtle.withAlpha (0.4f));
-                g.drawHorizontalLine (juce::roundToInt (y), inner.getX(), inner.getRight());
-            }
-
-            const double rate = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 44100.0;
-            const auto low  = smoove::dsp::Biquad::lowShelf (rate, param ("eqLowFreq", 120.0f),
-                                                             param ("eqLowGain", 1.5f));
-            const auto mid  = smoove::dsp::Biquad::peak (rate, param ("eqMidFreq", 1200.0f),
-                                                         param ("eqMidQ", 1.0f),
-                                                         param ("eqMidGain", -1.0f));
-            const auto high = smoove::dsp::Biquad::highShelf (rate, param ("eqHighFreq", 8000.0f),
-                                                               param ("eqHighGain", 2.0f));
-
-            juce::Path path;
-            const int steps = 110;
-
-            for (int i = 0; i < steps; ++i)
-            {
-                const float t = (float) i / (float) (steps - 1);
-                const double f = 20.0 * std::pow (1000.0, (double) t);
-                const float totalDb = low.magnitudeDb (rate, f)
-                                        + mid.magnitudeDb (rate, f)
-                                        + high.magnitudeDb (rate, f);
-
-                const float x = inner.getX() + inner.getWidth() * t;
-                const float y = inner.getCentreY()
-                                    - juce::jlimit (-1.0f, 1.0f, totalDb / 12.0f)
-                                        * inner.getHeight() * 0.5f;
-
-                if (i == 0)
-                    path.startNewSubPath (x, y);
-                else
-                    path.lineTo (x, y);
-            }
-
-            const bool bypassed = param ("eqBypass", 0.0f) > 0.5f;
-
-            g.setColour (smoove::ui::Palette::accentTeal.withAlpha (bypassed ? 0.28f : 0.25f));
-            g.strokePath (path, juce::PathStrokeType (3.0f));
-
-            g.setColour (smoove::ui::Palette::accentTeal.withAlpha (bypassed ? 0.35f : 1.0f));
-            g.strokePath (path, juce::PathStrokeType (1.6f));
-        }
-
-    private:
-        void timerCallback() override
-        {
-            if (isShowing())
-                repaint();
-        }
-
-        FMSynthAudioProcessor& proc;
-    };
-
-    EqCurve eqCurve { processor };
 
     PitchWheel pitchWheel;
     juce::Slider modWheel;

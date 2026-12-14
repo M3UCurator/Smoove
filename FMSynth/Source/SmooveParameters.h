@@ -141,12 +141,9 @@ namespace smoove::params
         //== Tuning ===============================================================
         addFloat  ("a4_tuning", "A4 Reference", makeRange (415.0f, 466.0f), 440.0f, "Hz");
 
-        //== Master tone / stereo width ==========================================
-        addFloat ("master_tone", "Tone", makeRange (-1.0f, 1.0f), 0.0f);
-        addFloat ("master_width", "Width", makeRange (0.0f, 2.0f), 1.0f);
         addBool  ("auto_gain", "Auto Gain", true);
 
-        //== FX rack: chorus, EQ, delay, saturation and the master limiter =======
+        //== Four-stage FX chain: tone & grit, chorus, delay, master polish ======
         smoove::params::addFxParameters (layout);
 
         return layout;

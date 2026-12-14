@@ -15,7 +15,14 @@ namespace fm3
 {
     inline float wrapPhase (float phase) noexcept
     {
-        phase -= std::floor (phase);
+        // Floor without std::floor: truncation toward zero, then correct the
+        // negative side. Fast and branch-predictable on the hot path.
+        const int whole = (int) phase;
+        phase -= (float) whole;
+        if (phase < 0.0f)
+            phase += 1.0f;
+        if (phase >= 1.0f)
+            phase -= 1.0f;
         return phase;
     }
 
@@ -101,7 +108,7 @@ public:
     int getCurrentNote() const noexcept              { return currentNote; }
 
     /** Latest FX-mix modulation produced by this voice's matrix. The processor
-        sums it into the global chorus/delay/saturation mixes. */
+        sums it into the global chorus/delay mixes. */
     float getFxMixModulation() const noexcept        { return fxMixModulation.load(); }
 
     bool canPlaySound (juce::SynthesiserSound* sound) override;

@@ -634,7 +634,28 @@ namespace SynthPresets
         setParam ("lfo_pitch_amt",  0.0f);
         setParam ("lfo_fm_amt",     0.0f);
 
-        setParam ("chorusMix", p.chorusMix);
-        setParam ("satDrive",  p.drive);
+        // The FX controls are in their on-screen units now (percent), so the
+        // 0..1 patch fields are scaled here, not inside the DSP.
+        setParam ("chorus_mix",  p.chorusMix * 100.0f);
+        setParam ("chorus_on",   p.chorusMix > 0.001f ? 1.0f : 0.0f);
+        setParam ("grit_drive",  p.drive * 100.0f);
+        setParam ("grit_on",     p.drive > 0.001f ? 1.0f : 0.0f);
+
+        // Every stage the patch does not name goes back to its default, so a
+        // factory patch sounds the same no matter which patch came before it.
+        setParam ("grit_tone",     0.0f);
+        setParam ("grit_low_cut",  80.0f);
+        setParam ("chorus_rate",   0.8f);
+        setParam ("chorus_depth",  35.0f);
+        setParam ("delay_on",          0.0f);
+        setParam ("delay_sync",        1.0f);
+        setParam ("delay_div",         1.0f);
+        setParam ("delay_time",        350.0f);
+        setParam ("delay_feedback",    30.0f);
+        setParam ("delay_mix",         0.0f);
+        setParam ("delay_ping_pong",   0.0f);
+        setParam ("master_gain",   -4.0f);
+        setParam ("master_mode",   0.0f);
+        setParam ("master_ceiling", -1.0f);
     }
 } // namespace SynthPresets

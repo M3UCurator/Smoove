@@ -1,0 +1,323 @@
+/*
+    Plugin-level checks that need the real FMSynthAudioProcessor and its editor.
+
+    Two areas:
+      1. Host order. A host restores the state, then sets the program. It may
+         also set the program first. Both orders must keep the saved session.
+      2. Editor wave menus. The real editor must show the wave of every factory
+         preset, not a blank or a stale entry.
+*/
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include <cmath>
+#include <cstdio>
+#include <memory>
+
+#include "PluginEditor.h"
+#include "PluginProcessor.h"
+#include "SynthPresets.h"
+#include "SynthVoice.h"
+
+namespace
+{
+    int failures = 0;
+
+    void check (bool condition, const char* what)
+    {
+        if (! condition)
+        {
+            std::printf ("FAIL %s\n", what);
+            ++failures;
+        }
+    }
+
+    void checkText (const juce::String& actual, const juce::String& expected, const char* what)
+    {
+        if (actual != expected)
+        {
+            std::printf ("FAIL %s: got \"%s\", expected \"%s\"\n",
+                         what, actual.toRawUTF8(), expected.toRawUTF8());
+            ++failures;
+        }
+    }
+
+    bool near (double a, double b, double tolerance = 1.0e-4)
+    {
+        return std::abs (a - b) <= tolerance;
+    }
+
+    float parameterValue (FMSynthAudioProcessor& processor, const char* id)
+    {
+        if (auto* p = processor.apvts.getRawParameterValue (id))
+            return p->load();
+
+        return -1.0f;
+    }
+
+    void setParameter (FMSynthAudioProcessor& processor, const char* id, float plain)
+    {
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (processor.apvts.getParameter (id)))
+        {
+            const auto& range = p->getNormalisableRange();
+            p->setValueNotifyingHost (range.convertTo0to1 (range.snapToLegalValue (plain)));
+        }
+    }
+
+    /** Renders a short note and returns its peak level. Proves the restored
+        patch still makes sound, not only that the values match. */
+    float renderPeak (FMSynthAudioProcessor& processor)
+    {
+        processor.setPlayConfigDetails (0, 2, 48000.0, 512);
+        processor.prepareToPlay (48000.0, 512);
+
+        float peak = 0.0f;
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0f), 0);
+
+        for (int block = 0; block < 8; ++block)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+            midi.clear();
+
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                peak = juce::jmax (peak, buffer.getMagnitude (channel, 0, buffer.getNumSamples()));
+        }
+
+        processor.releaseResources();
+        return peak;
+    }
+
+    juce::Component* findDeep (juce::Component& root, const juce::String& id)
+    {
+        if (root.getComponentID() == id)
+            return &root;
+
+        for (int i = 0; i < root.getNumChildComponents(); ++i)
+            if (auto* found = findDeep (*root.getChildComponent (i), id))
+                return found;
+
+        return nullptr;
+    }
+
+    juce::ComboBox* waveBox (juce::AudioProcessorEditor& editor, int oscillator)
+    {
+        return dynamic_cast<juce::ComboBox*> (
+            findDeep (editor, "osc" + juce::String (oscillator) + "_wave"));
+    }
+
+    void checkWaveBoxes (juce::AudioProcessorEditor& editor, const SynthPresets::FMPresetData& patch,
+                         const char* what)
+    {
+        const SynthPresets::Osc* oscillators[3] = { &patch.osc1, &patch.osc2, &patch.osc3 };
+
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* box = waveBox (editor, i + 1);
+
+            if (box == nullptr)
+            {
+                std::printf ("FAIL %s: no wave box for osc %d\n", what, i + 1);
+                ++failures;
+                continue;
+            }
+
+            checkText (box->getText(),
+                       fm3::waveformNames()[oscillators[i]->wave],
+                       what);
+        }
+    }
+}
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+
+    //== Host order: state first, then the program ==========================
+    {
+        FMSynthAudioProcessor original;
+
+        const int sessionPreset = 3;
+        original.presetManager.loadPreset (sessionPreset);
+
+        const float presetCutoff = parameterValue (original, "filter_cutoff");
+        const float editedCutoff = near (presetCutoff, 1234.0) ? 4321.0f : 1234.0f;
+
+        setParameter (original, "filter_cutoff", editedCutoff);
+        setParameter (original, "osc1_wave", 2.0f); // saw
+        setParameter (original, "osc2_wave", 1.0f); // triangle
+        setParameter (original, "osc3_wave", 3.0f); // square
+
+        const int savedIndex = original.getCurrentProgram();
+        const juce::String savedName = original.getProgramName (savedIndex);
+
+        juce::MemoryBlock state;
+        original.getStateInformation (state);
+        check (state.getSize() > 0, "session state is not empty");
+
+        FMSynthAudioProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+
+        check (reopened.getCurrentProgram() == savedIndex,
+               "reopen restores the program index");
+        checkText (reopened.getProgramName (reopened.getCurrentProgram()), savedName,
+                   "reopen restores the preset name");
+        check (near (parameterValue (reopened, "filter_cutoff"), editedCutoff, 0.5),
+               "reopen restores the edited cutoff before the host sets the program");
+
+        // The host sets the saved program after restoring the state.
+        reopened.setCurrentProgram (savedIndex);
+
+        check (near (parameterValue (reopened, "filter_cutoff"), editedCutoff, 0.5),
+               "host program after state keeps the restored cutoff");
+        check (juce::roundToInt (parameterValue (reopened, "osc1_wave")) == 2
+                 && juce::roundToInt (parameterValue (reopened, "osc2_wave")) == 1
+                 && juce::roundToInt (parameterValue (reopened, "osc3_wave")) == 3,
+               "host program after state keeps the restored waves");
+        check (juce::roundToInt (parameterValue (reopened, "osc1_wave")) == 2,
+               "host program after state does not reload the factory patch");
+
+        check (renderPeak (reopened) > 0.001f,
+               "reopened restored patch renders sound");
+
+        // A later program change must still load, so the guard is not sticky.
+        const int otherIndex = (savedIndex + 17) % original.getNumPrograms();
+        FMSynthAudioProcessor reference;
+        reference.presetManager.loadPreset (otherIndex);
+        const juce::String otherName = reference.presetManager.getCurrentPresetName();
+        const float otherCutoff = parameterValue (reference, "filter_cutoff");
+
+        reopened.setCurrentProgram (otherIndex);
+
+        checkText (reopened.getProgramName (reopened.getCurrentProgram()), otherName,
+                   "a later program change still loads the new preset");
+        check (near (parameterValue (reopened, "filter_cutoff"), otherCutoff, 0.5),
+               "a later program change applies the new preset values");
+    }
+
+    //== Host order: program first, then the state ==========================
+    {
+        FMSynthAudioProcessor original;
+        original.presetManager.loadPreset (5);
+
+        const float presetCutoff = parameterValue (original, "filter_cutoff");
+        const float editedCutoff = near (presetCutoff, 777.0) ? 888.0f : 777.0f;
+        setParameter (original, "filter_cutoff", editedCutoff);
+
+        const int savedIndex = original.getCurrentProgram();
+        const juce::String savedName = original.getProgramName (savedIndex);
+
+        juce::MemoryBlock state;
+        original.getStateInformation (state);
+
+        FMSynthAudioProcessor reopened;
+        reopened.setCurrentProgram (10); // the host picks a program first
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+
+        check (near (parameterValue (reopened, "filter_cutoff"), editedCutoff, 0.5),
+               "state after a program keeps the restored cutoff");
+        check (reopened.getCurrentProgram() == savedIndex,
+               "state after a program restores the saved program index");
+        checkText (reopened.getProgramName (reopened.getCurrentProgram()), savedName,
+                   "state after a program restores the saved preset name");
+        check (renderPeak (reopened) > 0.001f,
+               "state after a program renders sound");
+    }
+
+    //== The real editor shows the wave of every factory preset =============
+    {
+        FMSynthAudioProcessor processor;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+
+        check (editor != nullptr, "the editor is created");
+
+        if (editor != nullptr)
+        {
+            editor->setSize (1100, 780);
+
+            for (size_t i = 0; i < SynthPresets::kFactoryPresets.size(); ++i)
+            {
+                processor.setCurrentProgram ((int) i);
+
+                const auto& patch = SynthPresets::kFactoryPresets[i];
+
+                if (i == 0)
+                {
+                    // Name the preset in the first failure only.
+                    checkWaveBoxes (*editor, patch, "editor wave boxes show the loaded preset");
+                }
+                else
+                {
+                    for (int osc = 0; osc < 3; ++osc)
+                    {
+                        auto* box = waveBox (*editor, osc + 1);
+                        const SynthPresets::Osc* oscillator = osc == 0 ? &patch.osc1
+                                                             : osc == 1 ? &patch.osc2
+                                                                        : &patch.osc3;
+
+                        if (box == nullptr)
+                            continue;
+
+                        const auto expected = fm3::waveformNames()[oscillator->wave];
+
+                        if (box->getText() != expected)
+                        {
+                            std::printf ("FAIL editor wave box %d for preset %d (%s): "
+                                         "got \"%s\", expected \"%s\"\n",
+                                         osc + 1, (int) i, patch.name,
+                                         box->getText().toRawUTF8(), expected.toRawUTF8());
+                            ++failures;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    //== Reopen with the editor open shows the edited waves =================
+    {
+        FMSynthAudioProcessor original;
+        original.presetManager.loadPreset (12);
+        setParameter (original, "osc1_wave", 3.0f);
+        setParameter (original, "osc2_wave", 0.0f);
+        setParameter (original, "osc3_wave", 2.0f);
+
+        const int savedIndex = original.getCurrentProgram();
+
+        juce::MemoryBlock state;
+        original.getStateInformation (state);
+
+        FMSynthAudioProcessor reopened;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (reopened.createEditor());
+
+        check (editor != nullptr, "the editor is created for the reopened session");
+
+        if (editor != nullptr)
+        {
+            reopened.setStateInformation (state.getData(), (int) state.getSize());
+            reopened.setCurrentProgram (savedIndex);
+
+            auto* box1 = waveBox (*editor, 1);
+            auto* box2 = waveBox (*editor, 2);
+            auto* box3 = waveBox (*editor, 3);
+
+            check (box1 != nullptr && box2 != nullptr && box3 != nullptr,
+                   "the reopened editor has all three wave boxes");
+
+            if (box1 != nullptr && box2 != nullptr && box3 != nullptr)
+            {
+                checkText (box1->getText(), "Square", "reopen shows the osc 1 wave");
+                checkText (box2->getText(), "Sine", "reopen shows the osc 2 wave");
+                checkText (box3->getText(), "Saw", "reopen shows the osc 3 wave");
+            }
+        }
+    }
+
+    if (failures == 0)
+        std::printf ("All Smoove plug-in checks passed.\n");
+
+    return failures == 0 ? 0 : 1;
+}

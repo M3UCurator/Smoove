@@ -42,26 +42,21 @@ struct ValueFormat
         if (paramId == "filter_cutoff")
             return Kind::cutoff;
 
-        if (paramId == "eqLowFreq" || paramId == "eqMidFreq" || paramId == "eqHighFreq"
-             || paramId == "chorusLowCut")
+        if (paramId == "grit_low_cut")
             return Kind::cutoff;
 
-        if (paramId == "eqLowGain" || paramId == "eqMidGain" || paramId == "eqHighGain"
-             || paramId == "masterGain" || paramId == "masterCeiling")
+        if (paramId == "grit_tone" || paramId == "master_gain" || paramId == "master_ceiling")
             return Kind::decibels;
 
-        if (paramId == "eqMidQ")
-            return Kind::ratio;
-
-        if (paramId == "lfo_rate" || paramId == "chorusRate" || paramId == "a4_tuning")
+        if (paramId == "lfo_rate" || paramId == "chorus_rate" || paramId == "a4_tuning")
             return Kind::rate;
 
         if (paramId.endsWith ("_attack") || paramId.endsWith ("_decay")
              || paramId.endsWith ("_release"))
             return Kind::seconds;
 
-        if (paramId == "delayTime" || paramId == "masterRelease")
-            return Kind::seconds;
+        if (paramId == "delay_time")
+            return Kind::milliseconds;
 
         if (paramId == "glide_time")
             return Kind::milliseconds;
@@ -69,7 +64,9 @@ struct ValueFormat
         if (paramId == "unison_detune")
             return Kind::cents;
 
-        if (paramId == "vel_sens")
+        // Percent controls that store 0..100, not 0..1.
+        if (paramId == "vel_sens" || paramId == "grit_drive" || paramId == "chorus_depth"
+             || paramId == "chorus_mix" || paramId == "delay_feedback" || paramId == "delay_mix")
             return Kind::percent100;
 
         // Every other float parameter is a level, mix, depth or amount.
