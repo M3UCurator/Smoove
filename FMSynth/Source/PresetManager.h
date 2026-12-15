@@ -68,6 +68,17 @@ public:
     bool saveUserPreset (const juce::String& name);
     bool deleteCurrentUserPreset();
 
+    /** Writes every factory preset and every user preset to `folder` as XML
+        files, so a user can keep a local copy of the full preset bank.
+        Returns false and sets `error` when the folder cannot be created or a
+        file cannot be written. */
+    bool saveAllPresets (const juce::File& folder, juce::String& error);
+
+    /** Imports preset XML files from a local folder (or one XML file) into
+        the user preset folder. Returns the number of imported presets.
+        `error` is set when nothing can be imported. */
+    int importPresets (const juce::File& source, juce::String& error);
+
     void rescanUserPresets();
 
     static juce::File getPresetDirectory();

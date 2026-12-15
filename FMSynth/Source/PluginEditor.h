@@ -723,6 +723,8 @@ private:
     void addModulationRow (int destIndex, int srcIndex, float depth01);
     void updateAddModButtonState();
     void showSavePresetDialog();
+    void showSaveAllPresetsDialog();
+    void showImportPresetsDialog();
     void showDeletePresetDialog();
 
     void rememberEditorSize();
@@ -778,6 +780,7 @@ private:
     juce::TextButton loadWavButton { "Load WAV" };
     juce::Label wavNameLabel;
     std::unique_ptr<juce::FileChooser> wavChooser;
+    std::unique_ptr<juce::FileChooser> presetFolderChooser;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel, oscSub, oscNoise;
     juce::OwnedArray<ParamToggle> oscToggles;
     juce::OwnedArray<ParamKnob>   oscGlobalKnobs;
@@ -801,7 +804,9 @@ private:
 
     juce::ComboBox presetBox;
     juce::TextButton prevPreset { "<" }, nextPreset { ">" },
-                     savePreset { "Save" }, deletePreset { "Del" },
+                     savePreset { "Save" }, saveAllPreset { "All" },
+                     importPreset { "Imp" },
+                     deletePreset { "Del" },
                      groupPreset { "CAT" },
                      initPreset { "Init" }, randomPreset { "Rnd" },
                      similarPreset { "Sim" };

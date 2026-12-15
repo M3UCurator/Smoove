@@ -526,6 +526,145 @@ int main()
         wavFile.deleteFile();
     }
 
+    //== Wavetable preset: save, host reopen, and preset recall round trip ===
+    {
+        const auto tempRoot = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                  .getChildFile ("smoove_wavetable_preset_roundtrip");
+        tempRoot.deleteRecursively();
+        const auto presetDir = tempRoot.getChildFile ("Presets");
+        check (presetDir.createDirectory().wasOk(), "create wavetable preset folder");
+
+        const auto wavFile = writeTestSineWav (tempRoot.getChildFile ("custom_wave.wav"));
+        check (wavFile.existsAsFile(), "write wavetable preset test wav");
+
+        const juce::String presetName = "Wavetable Custom";
+        int savedIndex = -1;
+        juce::MemoryBlock state;
+        float tableQuarter = 0.0f;
+        float tableThreeQuarter = 0.0f;
+
+        {
+            FMSynthAudioProcessor original (presetDir);
+            juce::String error;
+            check (original.loadWavetable (wavFile, error),
+                   "load wavetable for the preset");
+            setParameter (original, "osc1_wave", 5.0f);
+            setParameter (original, "osc1_level", 1.0f);
+            setParameter (original, "osc2_wave", 2.0f);
+            setParameter (original, "osc2_level", 0.0f);
+            setParameter (original, "osc3_wave", 1.0f);
+            setParameter (original, "osc3_level", 0.0f);
+            setParameter (original, "filter_cutoff", 2345.0f);
+
+            check (original.presetManager.saveUserPreset (presetName),
+                   "save the wavetable as a user preset");
+            savedIndex = original.getCurrentProgram();
+            check (savedIndex >= 64, "wavetable preset is in the user bank");
+            checkText (original.presetManager.getCurrentPresetName(), presetName,
+                       "saved wavetable preset becomes the current preset");
+            check (original.presetManager.isCurrentPresetUser(),
+                   "saved wavetable preset is a user preset");
+
+            const auto presetFile = presetDir.getChildFile (presetName + ".xml");
+            check (presetFile.existsAsFile(), "wavetable preset file exists");
+
+            if (const auto table = original.wavetable.snapshot())
+            {
+                tableQuarter = table->sample (0.25f);
+                tableThreeQuarter = table->sample (0.75f);
+            }
+
+            original.getStateInformation (state);
+        }
+
+        // Host reopens the session: state first, then the saved program index.
+        {
+            FMSynthAudioProcessor reopened (presetDir);
+            std::unique_ptr<juce::AudioProcessorEditor> editor (reopened.createEditor());
+            check (editor != nullptr, "the editor is created for the wavetable preset reopen");
+
+            reopened.setStateInformation (state.getData(), (int) state.getSize());
+            reopened.setCurrentProgram (savedIndex);
+
+            checkText (reopened.presetManager.getCurrentPresetName(), presetName,
+                       "host state restores the wavetable preset name");
+            checkText (reopened.getProgramName (reopened.getCurrentProgram()), presetName,
+                       "host program name is the wavetable preset");
+            check (reopened.getCurrentProgram() == savedIndex,
+                   "host state restores the wavetable preset slot");
+            check (reopened.presetManager.isCurrentPresetUser(),
+                   "restored wavetable preset is a user preset");
+            check (juce::roundToInt (parameterValue (reopened, "osc1_wave")) == 5,
+                   "host state restores osc 1 to Wavetable");
+            check (juce::roundToInt (parameterValue (reopened, "osc2_wave")) == 2,
+                   "host state restores the osc 2 wave choice");
+            check (juce::roundToInt (parameterValue (reopened, "osc3_wave")) == 1,
+                   "host state restores the osc 3 wave choice");
+            check (near (parameterValue (reopened, "filter_cutoff"), 2345.0, 1.0),
+                   "host state restores the wavetable preset parameter");
+            check (reopened.wavetable.hasTable(),
+                   "host state restores the wavetable held by the preset");
+            checkText (reopened.getWavetableName(), wavFile.getFileName(),
+                       "host state restores the preset wavetable name");
+
+            if (const auto table = reopened.wavetable.snapshot())
+                check (near (table->sample (0.25f), tableQuarter, 1.0e-4)
+                       && near (table->sample (0.75f), tableThreeQuarter, 1.0e-4),
+                       "host state restores the preset wavetable data");
+
+            check (renderPeak (reopened) > 0.001f,
+                   "the restored wavetable preset renders sound");
+
+            if (editor != nullptr)
+            {
+                auto* wavLabel = dynamic_cast<juce::Label*> (
+                    findDeep (*editor, "wav_name_label"));
+                check (wavLabel != nullptr, "the reopened editor has the wavetable label");
+                reopened.presetChangeBroadcaster.sendSynchronousChangeMessage();
+
+                if (wavLabel != nullptr)
+                    checkText (wavLabel->getText(), wavFile.getFileName(),
+                               "the reopened editor shows the preset wavetable name");
+            }
+        }
+
+        // A fresh processor recalls the wavetable preset directly from disk.
+        {
+            FMSynthAudioProcessor fresh (presetDir);
+            check (! fresh.wavetable.hasTable(),
+                   "a fresh processor starts without a wavetable");
+
+            fresh.setCurrentProgram (savedIndex);
+
+            checkText (fresh.presetManager.getCurrentPresetName(), presetName,
+                       "user preset recall restores the wavetable preset name");
+            check (fresh.getCurrentProgram() == savedIndex,
+                   "user preset recall selects the wavetable preset slot");
+            check (juce::roundToInt (parameterValue (fresh, "osc1_wave")) == 5,
+                   "user preset recall selects Wavetable for osc 1");
+            check (juce::roundToInt (parameterValue (fresh, "osc2_wave")) == 2,
+                   "user preset recall restores the osc 2 wave choice");
+            check (juce::roundToInt (parameterValue (fresh, "osc3_wave")) == 1,
+                   "user preset recall restores the osc 3 wave choice");
+            check (near (parameterValue (fresh, "filter_cutoff"), 2345.0, 1.0),
+                   "user preset recall restores the preset parameter");
+            check (fresh.wavetable.hasTable(),
+                   "user preset recall loads the saved wavetable");
+            checkText (fresh.getWavetableName(), wavFile.getFileName(),
+                       "user preset recall restores the wavetable name");
+
+            if (const auto table = fresh.wavetable.snapshot())
+                check (near (table->sample (0.25f), tableQuarter, 1.0e-4)
+                       && near (table->sample (0.75f), tableThreeQuarter, 1.0e-4),
+                       "user preset recall restores the wavetable data");
+
+            check (renderPeak (fresh) > 0.001f,
+                   "the recalled wavetable preset renders sound");
+        }
+
+        tempRoot.deleteRecursively();
+    }
+
     //== Reopen with the editor open shows the edited waves =================
     {
         FMSynthAudioProcessor original;
@@ -561,6 +700,44 @@ int main()
                 checkText (box1->getText(), "Square", "reopen shows the osc 1 wave");
                 checkText (box2->getText(), "Sine", "reopen shows the osc 2 wave");
                 checkText (box3->getText(), "Saw", "reopen shows the osc 3 wave");
+            }
+        }
+    }
+
+    //== Editor shows the Save All Presets button ============================
+    {
+        FMSynthAudioProcessor processor;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+        check (editor != nullptr, "the editor is created for the save-all test");
+
+        if (editor != nullptr)
+        {
+            auto* saveAllButton = dynamic_cast<juce::TextButton*> (
+                findDeep (*editor, "save_all_presets_button"));
+            check (saveAllButton != nullptr, "the editor has the Save All Presets button");
+
+            if (saveAllButton != nullptr)
+            {
+                checkText (saveAllButton->getButtonText(), "All",
+                           "Save All Presets button text");
+                check (saveAllButton->onClick != nullptr,
+                       "Save All Presets button has an action");
+                check (saveAllButton->isVisible() && ! saveAllButton->getBounds().isEmpty(),
+                       "Save All Presets button is visible and laid out");
+            }
+
+            auto* importButton = dynamic_cast<juce::TextButton*> (
+                findDeep (*editor, "import_presets_button"));
+            check (importButton != nullptr, "the editor has the Import Presets button");
+
+            if (importButton != nullptr)
+            {
+                checkText (importButton->getButtonText(), "Imp",
+                           "Import Presets button text");
+                check (importButton->onClick != nullptr,
+                       "Import Presets button has an action");
+                check (importButton->isVisible() && ! importButton->getBounds().isEmpty(),
+                       "Import Presets button is visible and laid out");
             }
         }
     }

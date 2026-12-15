@@ -366,8 +366,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
             processor.setCurrentProgram (order[position]);
     };
 
-    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &deletePreset, &groupPreset,
-                          &initPreset, &randomPreset, &similarPreset })
+    for (auto* button : { &prevPreset, &nextPreset, &savePreset, &saveAllPreset, &importPreset,
+                          &deletePreset, &groupPreset, &initPreset, &randomPreset, &similarPreset })
         content.addAndMakeVisible (*button);
 
     groupPreset.setClickingTogglesState (true);
@@ -392,6 +392,10 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     prevPreset.setTitle ("Previous preset");
     nextPreset.setTitle ("Next preset");
     savePreset.setTitle ("Save preset");
+    saveAllPreset.setTitle ("Save all presets to a folder");
+    saveAllPreset.setComponentID ("save_all_presets_button");
+    importPreset.setTitle ("Import presets from a folder");
+    importPreset.setComponentID ("import_presets_button");
     deletePreset.setTitle ("Delete preset");
     initPreset.setTitle ("Initialize patch");
     randomPreset.setTitle ("Randomize patch");
@@ -413,6 +417,8 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     prevPreset.onClick = [stepPreset] { stepPreset (-1); };
     nextPreset.onClick = [stepPreset] { stepPreset (1); };
     savePreset.onClick = [this] { showSavePresetDialog(); };
+    saveAllPreset.onClick = [this] { showSaveAllPresetsDialog(); };
+    importPreset.onClick = [this] { showImportPresetsDialog(); };
     deletePreset.onClick = [this] { showDeletePresetDialog(); };
     initPreset.onClick = [this]
     {
@@ -830,6 +836,69 @@ void FMSynthAudioProcessorEditor::showSavePresetDialog()
     }), true);
 }
 
+void FMSynthAudioProcessorEditor::showSaveAllPresetsDialog()
+{
+    presetFolderChooser = std::make_unique<juce::FileChooser> (
+        "Choose a folder for all presets", PresetManager::getPresetDirectory());
+
+    presetFolderChooser->launchAsync (
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this] (const juce::FileChooser& chooser)
+        {
+            const auto folder = chooser.getResult();
+
+            if (folder == juce::File())
+                return;
+
+            juce::String error;
+
+            if (processor.presetManager.saveAllPresets (folder, error))
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon,
+                                                        "Save All Presets",
+                                                        "All presets saved to " + folder.getFullPathName());
+            }
+            else
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                        "Save All Presets", error);
+            }
+        });
+}
+
+void FMSynthAudioProcessorEditor::showImportPresetsDialog()
+{
+    presetFolderChooser = std::make_unique<juce::FileChooser> (
+        "Choose a folder with preset XML files", PresetManager::getPresetDirectory());
+
+    presetFolderChooser->launchAsync (
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this] (const juce::FileChooser& chooser)
+        {
+            const auto folder = chooser.getResult();
+
+            if (folder == juce::File())
+                return;
+
+            juce::String error;
+            const int imported = processor.presetManager.importPresets (folder, error);
+
+            refreshPresetBox();
+
+            if (imported > 0)
+            {
+                juce::AlertWindow::showMessageBoxAsync (
+                    juce::MessageBoxIconType::InfoIcon, "Import Presets",
+                    juce::String (imported) + (imported == 1 ? " preset imported" : " presets imported"));
+            }
+            else
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                        "Import Presets", error);
+            }
+        });
+}
+
 void FMSynthAudioProcessorEditor::showDeletePresetDialog()
 {
     if (! processor.presetManager.isCurrentPresetUser())
@@ -934,6 +1003,10 @@ void FMSynthAudioProcessorEditor::resized()
         savePreset.setBounds (top.removeFromLeft (saveW));
         top.removeFromLeft (2);
         deletePreset.setBounds (top.removeFromLeft (delW));
+        top.removeFromLeft (2);
+        saveAllPreset.setBounds (top.removeFromLeft (smallW));
+        top.removeFromLeft (2);
+        importPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (2);
         groupPreset.setBounds (top.removeFromLeft (smallW));
         top.removeFromLeft (2);

@@ -942,6 +942,208 @@ int main()
         dir.deleteRecursively();
     }
 
+    //== Save all presets to a local folder ==================================
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("SmooveAllPresetsTests");
+        root.deleteRecursively();
+        const auto sourceDir = root.getChildFile ("Source");
+        const auto targetDir = root.getChildFile ("Saved");
+        check (sourceDir.createDirectory().wasOk(), "create all-presets source folder");
+
+        auto table = std::make_shared<smoove::dsp::Wavetable::Table>();
+        table->data[10] = 0.6f;
+
+        {
+            PresetManager presets (apvts, sourceDir);
+            apvts.state.setProperty (smoove::dsp::wavetableDataProperty,
+                                     smoove::dsp::encodeWavetable (*table), nullptr);
+            apvts.state.setProperty (smoove::dsp::wavetableNameProperty, "all.wav", nullptr);
+            setParameter (apvts, "osc1_wave", 5.0f);
+            check (presets.saveUserPreset ("All Test"), "save user preset for all-presets test");
+        }
+
+        {
+            PresetManager presets (apvts, sourceDir);
+            juce::String error;
+            check (presets.saveAllPresets (targetDir, error),
+                   "save all presets to a local folder");
+            check (error.isEmpty(), "save all presets reports no error");
+
+            auto files = targetDir.findChildFiles (juce::File::findFiles, false, "*.xml");
+            check (files.size() == 65, "save all presets writes every factory and user preset");
+
+            check (targetDir.getChildFile ("A01 - BAS Solid Sub.xml").existsAsFile(),
+                   "saved folder holds the first factory preset");
+
+            const auto factoryXml = juce::XmlDocument::parse (
+                targetDir.getChildFile ("A02 - BAS DX Classic.xml"));
+            check (factoryXml != nullptr, "saved factory preset parses");
+
+            if (factoryXml != nullptr)
+            {
+                const auto tree = juce::ValueTree::fromXml (*factoryXml);
+                checkText (tree.getProperty ("presetName").toString(), "A02 - BAS DX Classic",
+                           "factory preset XML holds its preset name");
+                check ((int) tree.getProperty ("presetFormat", 0)
+                           == PresetManager::presetFormatVersion,
+                       "factory preset XML holds the format version");
+
+                bool foundWave = false;
+                bool foundAttack = false;
+                bool foundTuning = false;
+
+                for (int c = 0; c < tree.getNumChildren(); ++c)
+                {
+                    const auto child = tree.getChild (c);
+                    const auto id = child.getProperty ("id").toString();
+                    const double value = child.getProperty ("value").toString().getDoubleValue();
+
+                    if (id == "a4_tuning")
+                        foundTuning = true;
+                    else if (id == "osc1_wave")
+                    {
+                        foundWave = true;
+                        check (juce::roundToInt (value) == 0,
+                               "saved factory preset holds the osc 1 wave");
+                    }
+                    else if (id == "amp_attack")
+                    {
+                        foundAttack = true;
+                        check (near (value, 2.0, 0.1),
+                               "saved factory preset holds the amp attack value");
+                    }
+                }
+
+                check (foundWave && foundAttack, "saved factory preset holds its parameters");
+                check (! foundTuning, "saved factory preset does not store A4 tuning");
+            }
+
+            const auto userXml = juce::XmlDocument::parse (
+                targetDir.getChildFile ("All Test.xml"));
+            check (userXml != nullptr, "user preset is copied to the local folder");
+
+            if (userXml != nullptr)
+            {
+                const auto tree = juce::ValueTree::fromXml (*userXml);
+                checkText (tree.getProperty ("presetName").toString(), "All Test",
+                           "copied user preset keeps its name");
+                auto saved = smoove::dsp::decodeWavetable (
+                    tree.getProperty (smoove::dsp::wavetableDataProperty).toString());
+                check (saved != nullptr && near (saved->data[10], 0.6, 1.0e-4),
+                       "copied user preset keeps its wavetable");
+            }
+
+            check (presets.saveAllPresets (targetDir, error),
+                   "save all presets again to the same folder");
+            files = targetDir.findChildFiles (juce::File::findFiles, false, "*.xml");
+            check (files.size() == 65, "saving all presets again does not add duplicate files");
+
+            //== Import the exported preset XML files back =================
+            {
+                TestProcessor importedProc;
+                juce::AudioProcessorValueTreeState importedApvts (
+                    importedProc, nullptr, "PARAMETERS", smoove::params::createLayout());
+                const auto importDir = root.getChildFile ("Imported");
+                PresetManager imported (importedApvts, importDir);
+
+                juce::String importError;
+                check (imported.importPresets (targetDir, importError) == 65,
+                       "import every exported preset XML file");
+                check (importError.isEmpty(), "import reports no error");
+                check (imported.getNumPresets() == 64 + 65,
+                       "imported presets are listed as user presets");
+
+                auto findUserIndex = [] (const PresetManager& manager, const juce::String& name)
+                {
+                    for (int i = 64; i < manager.getNumPresets(); ++i)
+                        if (manager.getPresetName (i) == name)
+                            return i;
+
+                    return -1;
+                };
+
+                const int factoryIndex = findUserIndex (imported, "A02 - BAS DX Classic");
+                check (factoryIndex >= 64, "imported factory preset is in the user bank");
+                imported.loadPreset (factoryIndex);
+                check (near (parameterValue (importedApvts, "osc2_ratio"), 2.0, 0.01)
+                       && near (parameterValue (importedApvts, "amp_attack"), 2.0, 0.1),
+                       "imported factory preset restores its parameters");
+
+                const int userIndex = findUserIndex (imported, "All Test");
+                check (userIndex >= 64, "imported user preset is listed");
+                imported.loadPreset (userIndex);
+                check (juce::roundToInt (parameterValue (importedApvts, "osc1_wave")) == 5,
+                       "imported user preset restores the wavetable wave choice");
+                checkText (importedApvts.state.getProperty (
+                               smoove::dsp::wavetableNameProperty).toString(),
+                           "all.wav", "imported user preset restores the wavetable name");
+                auto importedTable = smoove::dsp::decodeWavetable (
+                    importedApvts.state.getProperty (
+                        smoove::dsp::wavetableDataProperty).toString());
+                check (importedTable != nullptr && near (importedTable->data[10], 0.6, 1.0e-4),
+                       "imported user preset restores the wavetable data");
+
+                // One XML file can be imported on its own too.
+                TestProcessor singleProc;
+                juce::AudioProcessorValueTreeState singleApvts (
+                    singleProc, nullptr, "PARAMETERS", smoove::params::createLayout());
+                PresetManager single (singleApvts, root.getChildFile ("SingleImport"));
+                importError.clear();
+                check (single.importPresets (
+                           targetDir.getChildFile ("A02 - BAS DX Classic.xml"), importError) == 1,
+                       "import one preset XML file");
+                check (single.getNumPresets() == 65,
+                       "single imported preset is listed");
+                const int singleIndex = findUserIndex (single, "A02 - BAS DX Classic");
+                check (singleIndex >= 64, "single imported preset is in the user bank");
+                single.loadPreset (singleIndex);
+                check (near (parameterValue (singleApvts, "amp_attack"), 2.0, 0.1),
+                       "single imported preset restores its parameters");
+
+                importError.clear();
+                check (imported.importPresets (root.getChildFile ("missing_folder"), importError) == 0
+                       && importError.isNotEmpty(),
+                       "import reports a missing folder");
+
+                const auto emptyDir = root.getChildFile ("Empty");
+                emptyDir.createDirectory();
+                importError.clear();
+                check (imported.importPresets (emptyDir, importError) == 0
+                       && importError.isNotEmpty(),
+                       "import reports an empty folder");
+
+                const auto mixedDir = root.getChildFile ("Mixed");
+                mixedDir.createDirectory();
+                check (targetDir.getChildFile ("A02 - BAS DX Classic.xml")
+                           .copyFileTo (mixedDir.getChildFile ("A02 - BAS DX Classic.xml")),
+                       "copy a valid preset into the mixed folder");
+                mixedDir.getChildFile ("broken.xml").replaceWithText ("not a preset");
+                TestProcessor mixedProc;
+                juce::AudioProcessorValueTreeState mixedApvts (
+                    mixedProc, nullptr, "PARAMETERS", smoove::params::createLayout());
+                PresetManager mixed (mixedApvts, root.getChildFile ("MixedImport"));
+                importError.clear();
+                check (mixed.importPresets (mixedDir, importError) == 1
+                       && mixed.getNumPresets() == 65,
+                       "import skips invalid XML files");
+            }
+
+            const auto blocker = root.getChildFile ("not_a_folder");
+            blocker.replaceWithText ("x");
+            error.clear();
+            check (! presets.saveAllPresets (blocker.getChildFile ("sub"), error)
+                   && error.isNotEmpty(),
+                   "save all presets reports a folder it cannot create");
+        }
+
+        root.deleteRecursively();
+    }
+
     //== 3-band EQ response ==================================================
     const auto low  = smoove::dsp::Biquad::lowShelf (48000.0, 120.0, 1.5);
     const auto mid  = smoove::dsp::Biquad::peak (48000.0, 1200.0, 1.0, -1.0);

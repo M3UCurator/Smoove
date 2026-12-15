@@ -344,6 +344,204 @@ namespace
     }
 }
 
+bool PresetManager::saveAllPresets (const juce::File& folder, juce::String& error)
+{
+    error.clear();
+
+    if (! folder.isDirectory() && ! folder.createDirectory().wasOk())
+    {
+        error = "Cannot create the preset folder";
+        return false;
+    }
+
+    juce::StringArray writtenNames;
+
+    // Build every factory patch in a temporary state tree and write it out.
+    TempProcessor proc;
+    juce::AudioProcessorValueTreeState temp (proc, nullptr, "PARAMETERS",
+                                             smoove::params::createLayout());
+
+    for (int i = 0; i < factoryCount; ++i)
+    {
+        for (auto* p : temp.processor.getParameters())
+            p->setValueNotifyingHost (p->getDefaultValue());
+
+        SynthPresets::applyPresetToAPVTS (i, temp);
+
+        auto state = temp.copyState();
+
+        // Never store the global A4 reference in a patch.
+        for (int c = state.getNumChildren(); --c >= 0;)
+            if (state.getChild (c).getProperty ("id").toString() == tuningParameterId)
+                state.removeChild (c, nullptr);
+
+        const auto fullName = SynthPresets::kFactoryPresets[(size_t) i].getFullDisplayName();
+        state.setProperty ("presetName", fullName, nullptr);
+        state.setProperty ("presetFormat", presetFormatVersion, nullptr);
+
+        auto xml = state.createXml();
+
+        if (xml == nullptr)
+        {
+            error = "Cannot build preset " + fullName;
+            return false;
+        }
+
+        const auto fileName = juce::File::createLegalFileName (fullName) + ".xml";
+        const auto file = folder.getChildFile (fileName);
+
+        if (! xml->writeTo (file))
+        {
+            error = "Cannot write " + file.getFullPathName();
+            return false;
+        }
+
+        writtenNames.add (fileName);
+    }
+
+    // Copy the user presets as they are, so a wavetable stays with its preset.
+    for (const auto& source : userFiles)
+    {
+        auto fileName = source.getFileName();
+        auto target = folder.getChildFile (fileName);
+
+        if (target == source)
+            continue;
+
+        if (writtenNames.contains (fileName, true))
+        {
+            const auto stem = source.getFileNameWithoutExtension();
+            fileName = stem + " (User).xml";
+
+            int n = 2;
+
+            while (writtenNames.contains (fileName, true) || folder.getChildFile (fileName) == source)
+                fileName = stem + " (User " + juce::String (++n) + ").xml";
+
+            target = folder.getChildFile (fileName);
+        }
+
+        if (! target.replaceWithText (source.loadFileAsString()))
+        {
+            error = "Cannot write " + target.getFullPathName();
+            return false;
+        }
+
+        writtenNames.add (fileName);
+    }
+
+    return true;
+}
+
+int PresetManager::importPresets (const juce::File& source, juce::String& error)
+{
+    error.clear();
+
+    auto dir = presetDir;
+
+    if (! dir.isDirectory() && ! dir.createDirectory().wasOk())
+    {
+        error = "Cannot create the preset folder";
+        return 0;
+    }
+
+    juce::Array<juce::File> files;
+
+    if (source.isDirectory())
+    {
+        files = source.findChildFiles (juce::File::findFiles, false, "*.xml");
+        files.sort();
+    }
+    else if (source.existsAsFile() && source.hasFileExtension ("xml"))
+    {
+        files.add (source);
+    }
+    else
+    {
+        error = "Choose a folder with preset XML files";
+        return 0;
+    }
+
+    if (files.isEmpty())
+    {
+        error = "No preset XML files found";
+        return 0;
+    }
+
+    int imported = 0;
+    int skipped = 0;
+
+    for (const auto& file : files)
+    {
+        auto xml = juce::XmlDocument::parse (file);
+        auto tree = xml != nullptr ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
+
+        if (! tree.isValid()
+            || (int) tree.getProperty ("presetFormat", 1) > presetFormatVersion)
+        {
+            ++skipped;
+            continue;
+        }
+
+        // A preset must hold at least one known parameter.
+        bool hasParameter = false;
+
+        for (int c = 0; c < tree.getNumChildren() && ! hasParameter; ++c)
+        {
+            const auto id = tree.getChild (c).getProperty ("id").toString();
+            hasParameter = apvts.getParameter (id) != nullptr;
+        }
+
+        if (! hasParameter)
+        {
+            ++skipped;
+            continue;
+        }
+
+        auto name = tree.getProperty ("presetName").toString().trim();
+
+        if (name.isEmpty())
+            name = file.getFileNameWithoutExtension().trim();
+
+        if (name.isEmpty())
+        {
+            ++skipped;
+            continue;
+        }
+
+        const auto target = dir.getChildFile (juce::File::createLegalFileName (name) + ".xml");
+
+        if (target == file)
+            continue; // Already in the user preset folder.
+
+        // Keep the stored format version so older presets still get their unit
+        // conversion on load. Add the name when the XML has none.
+        tree.setProperty ("presetName", name, nullptr);
+
+        auto out = tree.createXml();
+
+        if (out == nullptr || ! out->writeTo (target))
+        {
+            ++skipped;
+            continue;
+        }
+
+        ++imported;
+    }
+
+    if (imported > 0)
+        rescanUserPresets();
+
+    if (imported == 0)
+    {
+        error = skipped > 0 ? "No valid preset files found"
+                            : "No new presets found";
+        return 0;
+    }
+
+    return imported;
+}
+
 juce::Array<int> PresetManager::findSimilarPatches (int count) const
 {
     const auto currentVec = featureVector (apvts);

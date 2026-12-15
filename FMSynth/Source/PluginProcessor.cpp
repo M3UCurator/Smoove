@@ -137,10 +137,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMSynthAudioProcessor::creat
 }
 
 //==============================================================================
-FMSynthAudioProcessor::FMSynthAudioProcessor()
+FMSynthAudioProcessor::FMSynthAudioProcessor (juce::File presetDirectory)
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout()),
-      presetManager (apvts)
+      presetManager (apvts, std::move (presetDirectory))
 {
     peakLevel[0].store (0.0f);
     peakLevel[1].store (0.0f);

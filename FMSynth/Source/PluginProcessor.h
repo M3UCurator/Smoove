@@ -15,7 +15,9 @@ class FMSynthAudioProcessor : public juce::AudioProcessor,
                               private juce::AsyncUpdater
 {
 public:
-    FMSynthAudioProcessor();
+    /** `presetDirectory` defaults to the user preset folder; tests pass a
+        temporary folder so they never touch real user presets. */
+    explicit FMSynthAudioProcessor (juce::File presetDirectory = {});
     ~FMSynthAudioProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
