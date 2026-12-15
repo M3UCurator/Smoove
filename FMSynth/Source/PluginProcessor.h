@@ -53,7 +53,17 @@ public:
     /** True while Smoove has no voices or tails, so a host can park it. */
     bool isIdle() const noexcept { return idle.load(); }
 
+    /** Loads a .wav file into the shared wavetable and stores it in the state
+        tree, so presets and host sessions carry it. Message thread only. */
+    bool loadWavetable (const juce::File& file, juce::String& error);
+
+    /** Reads the wavetable back from the state tree (preset recall / session load). */
+    void reloadWavetableFromState();
+
+    const juce::String& getWavetableName() const noexcept { return wavetableName; }
+
     juce::AudioProcessorValueTreeState apvts;
+    smoove::dsp::Wavetable wavetable;
     juce::MidiKeyboardState keyboardState;
     PresetManager presetManager;
 
@@ -100,6 +110,8 @@ private:
     //== Smart disable and host program changes ==============================
     std::atomic<bool> idle { false };
     std::atomic<int>  pendingProgramChange { -1 };
+
+    juce::String wavetableName;
 
     // Program index the last loaded session state was saved on. A host sets
     // this program after it restores the state; skip that reload so the

@@ -77,6 +77,9 @@ target_sources(FMSynth
         Source/SmooveEq.h
         Source/SmooveFxChain.h
         Source/SmooveFormat.h
+        Source/SmooveWavetable.h
+        Source/SmooveWavetableLoader.h
+        Source/SmooveWavetableSerialisation.h
         Source/SmooveLayout.h
         Source/SmooveLookAndFeel.h
         Source/PluginEditor.cpp

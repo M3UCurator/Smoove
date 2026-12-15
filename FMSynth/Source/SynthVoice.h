@@ -8,6 +8,7 @@
 #include "SmooveModMatrix.h"
 #include "SmooveEq.h"
 #include "SmooveSine.h"
+#include "SmooveWavetable.h"
 
 //==============================================================================
 /** Small shared DSP helpers used by the voice and by the UI wave preview. */
@@ -47,9 +48,12 @@ namespace fm3
         return 0.0f;
     }
 
-    /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square, 4 noise. */
+    /** Evaluates one oscillator. wave: 0 sine, 1 triangle, 2 saw, 3 square,
+        4 noise, 5 wavetable. The wavetable pointer may be null when no file
+        is loaded, in which case the wavetable oscillator is silent. */
     inline float oscillatorSample (int wave, float phase, float dt, juce::Random& random,
-                                   float pulseWidth = 0.5f) noexcept
+                                   float pulseWidth = 0.5f,
+                                   const smoove::dsp::Wavetable::Table* wavetable = nullptr) noexcept
     {
         phase = wrapPhase (phase);
 
@@ -66,13 +70,14 @@ namespace fm3
                        - polyBlep (wrapPhase (phase + (1.0f - pw)), dt);
             }
             case 4:  return random.nextFloat() * 2.0f - 1.0f;
+            case 5:  return wavetable != nullptr ? wavetable->sample (phase) : 0.0f;
             default: return 0.0f;
         }
     }
 
     inline const juce::StringArray& waveformNames()
     {
-        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square", "Noise" };
+        static const juce::StringArray names { "Sine", "Triangle", "Saw", "Square", "Noise", "Wavetable" };
         return names;
     }
 
@@ -104,6 +109,7 @@ public:
 
     //== Driven by the Synthesiser / processor =================================
     void setTempo (double bpm) noexcept              { tempoBpm = bpm; }
+    void setWavetable (const smoove::dsp::Wavetable* newTable) noexcept { wavetable = newTable; }
     void legatoTo (int newNote, float velocity, bool retrigger, bool glide);
     int getCurrentNote() const noexcept              { return currentNote; }
 
@@ -243,6 +249,7 @@ private:
     std::atomic<float> fxMixModulation { 0.0f };
 
     juce::Random random;
+    const smoove::dsp::Wavetable* wavetable = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SynthVoice)
 };

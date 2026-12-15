@@ -4,6 +4,8 @@
 #include "FxParameters.h"
 #include "SmooveModMatrix.h"
 #include "SmooveTempoSync.h"
+#include "SmooveWavetableLoader.h"
+#include "SmooveWavetableSerialisation.h"
 
 //==============================================================================
 namespace
@@ -147,10 +149,13 @@ FMSynthAudioProcessor::FMSynthAudioProcessor()
     {
         auto* voice = new SynthVoice();
         voice->cacheParameters (apvts);
+        voice->setWavetable (&wavetable);
         synth.addVoice (voice);
     }
 
     synth.addSound (new SynthSound());
+
+    presetManager.onStateReplaced = [this] { reloadWavetableFromState(); };
 }
 
 //==============================================================================
@@ -463,6 +468,45 @@ void FMSynthAudioProcessor::handleAsyncUpdate()
 }
 
 //==============================================================================
+bool FMSynthAudioProcessor::loadWavetable (const juce::File& file, juce::String& error)
+{
+    if (! smoove::dsp::loadWavetableFromFile (file, wavetable, error))
+        return false;
+
+    const auto table = wavetable.snapshot();
+
+    if (table == nullptr)
+    {
+        error = "Cannot read this WAV file";
+        return false;
+    }
+
+    apvts.state.setProperty (smoove::dsp::wavetableDataProperty,
+                             smoove::dsp::encodeWavetable (*table), nullptr);
+    apvts.state.setProperty (smoove::dsp::wavetableNameProperty, file.getFileName(), nullptr);
+    wavetableName = file.getFileName();
+    return true;
+}
+
+void FMSynthAudioProcessor::reloadWavetableFromState()
+{
+    const auto data = apvts.state.getProperty (smoove::dsp::wavetableDataProperty).toString();
+    const auto name = apvts.state.getProperty (smoove::dsp::wavetableNameProperty).toString();
+    auto table = smoove::dsp::decodeWavetable (data);
+
+    if (table != nullptr)
+    {
+        wavetable.setTable (table);
+        wavetableName = name;
+    }
+    else
+    {
+        wavetable.setTable (nullptr);
+        wavetableName = {};
+    }
+}
+
+//==============================================================================
 void FMSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
@@ -509,6 +553,9 @@ void FMSynthAudioProcessor::setStateInformation (const void* data, int sizeInByt
 
     if (hasOldFxState)
         migrateOldFxState (apvts, savedTree);
+
+    // Load the wavetable from the restored state (or clear it when absent).
+    reloadWavetableFromState();
 
     // Keep the preset name/identity from the session instead of reverting to
     // Init Sine, and let the host show the restored preset name.

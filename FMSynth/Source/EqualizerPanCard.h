@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SmooveLookAndFeel.h"
+#include "SmooveLayout.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -10,13 +10,14 @@
 namespace smoove::ui
 {
 
-class EqualizerPanCard : public juce::Component
+class EqualizerPanCard : public ModuleCard
 {
 public:
     using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttach = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
     explicit EqualizerPanCard(juce::AudioProcessorValueTreeState& apvts)
+        : ModuleCard("EQUALIZER / PAN", "Parametric EQ & Pan")
     {
         onButton.setButtonText("ON");
         onButton.setTitle("Equalizer / Pan On");
@@ -68,41 +69,10 @@ public:
         knobs[5].slider.updateText();
     }
 
-    void paint(juce::Graphics& g) override
-    {
-        auto b = getLocalBounds().toFloat();
-        g.setColour(Palette::cardBg);
-        g.fillRoundedRectangle(b, 5.0f);
-
-        g.setColour(Palette::borderSubtle);
-        g.drawRoundedRectangle(b.reduced(0.5f), 5.0f, 1.0f);
-
-        auto header = b.removeFromTop(24.0f);
-        g.setColour(Palette::headerBg);
-        g.fillRoundedRectangle(header.getX(), header.getY(), header.getWidth(), header.getHeight(), 5.0f);
-        g.fillRect(header.getX(), header.getBottom() - 5.0f, header.getWidth(), 5.0f);
-
-        g.setColour(Palette::borderSubtle);
-        g.drawLine(header.getX(), header.getBottom(), header.getRight(), header.getBottom(), 1.0f);
-
-        g.setColour(Palette::accentTeal);
-        g.fillEllipse(header.getX() + 10.0f, header.getY() + 9.5f, 5.0f, 5.0f);
-
-        g.setColour(Palette::textPrimary);
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.drawText("EQUALIZER / PAN",
-                   juce::Rectangle<int>(juce::roundToInt(header.getX() + 21.0f),
-                                        juce::roundToInt(header.getY() + 4.0f),
-                                        juce::roundToInt(header.getWidth() - 32.0f), 14),
-                   juce::Justification::centredLeft, false);
-    }
-
     void resized() override
     {
-        // Header region matches ModuleCard geometry (24 px at full bounds).
-        // Content area; the header is painted only, no button in it now.
-        auto area = getLocalBounds().reduced(8, 6);
-        area.removeFromTop(22);
+        // Same content area as the other FX cards (ModuleCard geometry).
+        auto area = getContentBounds();
 
         constexpr int colGap = 6;
         constexpr int rowGap = 8;

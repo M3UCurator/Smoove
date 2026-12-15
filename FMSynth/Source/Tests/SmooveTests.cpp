@@ -1,4 +1,5 @@
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_dsp/juce_dsp.h>
 
 #include <cmath>
@@ -12,6 +13,8 @@
 #include "SmooveEq.h"
 #include "SmooveFormat.h"
 #include "SmooveParameters.h"
+#include "SmooveWavetableLoader.h"
+#include "SmooveWavetableSerialisation.h"
 #include "SynthPresets.h"
 #include "SynthVoice.h"
 
@@ -438,6 +441,37 @@ namespace
         return (float) std::sqrt (sum / n);
     }
 
+    /** Writes an arbitrary WAV so a test can pick rate, channels and samples. */
+    juce::File writeRawWav (const juce::File& file, double sampleRate, int numChannels,
+                            int length, const std::function<float (int, int)>& sampleAt)
+    {
+        file.deleteFile();
+
+        juce::WavAudioFormat wav;
+        auto out = file.createOutputStream();
+
+        if (out == nullptr)
+            return {};
+
+        auto* rawWriter = wav.createWriterFor (out.get(), sampleRate,
+                                               (unsigned int) numChannels, 16, {}, 0);
+
+        if (rawWriter == nullptr)
+            return {};
+
+        out.release();
+        std::unique_ptr<juce::AudioFormatWriter> writer (rawWriter);
+
+        juce::AudioBuffer<float> buffer (numChannels, length);
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (int i = 0; i < length; ++i)
+                buffer.setSample (ch, i, sampleAt (ch, i));
+
+        writer->writeFromAudioSampleBuffer (buffer, 0, length);
+        return file;
+    }
+
     float bufferPeak (const juce::AudioBuffer<float>& buffer)
     {
         float peak = 0.0f;
@@ -647,6 +681,266 @@ int main()
 
     check (peak < 1.5f, "saw peak bounded");
     check (std::abs (sum / 1000.0f) < 0.05f, "saw is zero-mean");
+
+    //== Wavetable loader, playback and serialisation ========================
+    {
+        check (fm3::waveformNames().contains ("Wavetable"), "wavetable waveform is offered");
+        check (fm3::waveformNames().indexOf ("Wavetable") == 5,
+               "wavetable is appended after the existing waves");
+        check (near (fm3::oscillatorSample (5, 0.25f, dt, random, 0.5f, nullptr), 0.0),
+               "wavetable without a loaded table is silent");
+
+        smoove::dsp::Wavetable::Table ramp;
+        ramp.data.fill (0.0f);
+        ramp.data[0] = 0.0f;
+        ramp.data[1] = 1.0f;
+        ramp.data[2] = 0.0f;
+        const float halfStep = 0.5f / (float) smoove::dsp::Wavetable::tableSize;
+        check (near (ramp.sample (halfStep), 0.5, 1.0e-3), "wavetable interpolates between points");
+        check (near (ramp.sample (halfStep + 1.0f), 0.5, 1.0e-3), "wavetable wraps phase");
+
+        const auto tempDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("SmooveWavetableTests");
+        tempDir.deleteRecursively();
+        check (tempDir.createDirectory().wasOk(), "create wavetable test folder");
+
+        const auto sineFile = writeRawWav (tempDir.getChildFile ("sine.wav"),
+            44100.0, 1, 200, [] (int, int i)
+            {
+                return 0.5f * std::sin (juce::MathConstants<float>::twoPi
+                                        * (float) i / 200.0f);
+            });
+        check (sineFile.existsAsFile(), "write test sine wav");
+
+        smoove::dsp::Wavetable loaded;
+        juce::String error;
+        check (smoove::dsp::loadWavetableFromFile (sineFile, loaded, error),
+               "wav file loads into a wavetable");
+
+        const auto table = loaded.snapshot();
+        check (table != nullptr, "the loaded wavetable exists");
+
+        if (table != nullptr)
+        {
+            check (near (table->sample (0.25f), 1.0, 0.03), "loaded sine peaks at 1/4 cycle");
+            check (near (table->sample (0.75f), -1.0, 0.03), "loaded sine troughs at 3/4 cycle");
+            check (near (table->sample (0.0f), 0.0, 0.03), "loaded sine starts at zero");
+            check (near (fm3::oscillatorSample (5, 0.25f, dt, random, 0.5f, table.get()), 1.0, 0.03),
+                   "wavetable oscillator plays the loaded wave");
+
+            float tablePeak = 0.0f;
+            for (const float v : table->data)
+                tablePeak = juce::jmax (tablePeak, std::abs (v));
+            check (near (tablePeak, 1.0, 1.0e-3), "loaded wavetable is peak-normalised");
+
+            const auto text = smoove::dsp::encodeWavetable (*table);
+            auto decoded = smoove::dsp::decodeWavetable (text);
+            check (decoded != nullptr, "encoded wavetable text decodes");
+
+            if (decoded != nullptr)
+                check (near (decoded->sample (0.37f), table->sample (0.37f), 1.0e-5),
+                       "decoded wavetable matches the original");
+
+            check (smoove::dsp::decodeWavetable ("not valid base64 !!") == nullptr,
+                   "bad wavetable text is rejected");
+            check (smoove::dsp::decodeWavetable ({}) == nullptr,
+                   "empty wavetable text is rejected");
+        }
+
+        juce::String missingError;
+        check (! smoove::dsp::loadWavetableFromFile (tempDir.getChildFile ("missing.wav"),
+                                                     loaded, missingError)
+               && missingError.isNotEmpty(),
+               "missing wav file is rejected");
+
+        const auto silentFile = writeRawWav (tempDir.getChildFile ("silent.wav"),
+            44100.0, 1, 200, [] (int, int) { return 0.0f; });
+        juce::String silentError;
+        check (! smoove::dsp::loadWavetableFromFile (silentFile, loaded, silentError)
+               && silentError.isNotEmpty(),
+               "silent wav file is rejected");
+
+        const auto badFile = tempDir.getChildFile ("not_a_wav.wav");
+        badFile.replaceWithText ("this is not a wav file");
+        juce::String badContentError;
+        check (! smoove::dsp::loadWavetableFromFile (badFile, loaded, badContentError)
+               && badContentError.isNotEmpty(),
+               "invalid wav file is rejected");
+
+        // The loop seam must be continuous. A falling ramp has opposite values
+        // at the start and end, so the taper must bring both ends to zero.
+        const auto seamFile = writeRawWav (tempDir.getChildFile ("ramp.wav"),
+            44100.0, 1, 200, [] (int, int i)
+            {
+                return 0.8f - 1.6f * (float) i / 199.0f;
+            });
+        smoove::dsp::Wavetable seamTable;
+        juce::String seamError;
+        check (smoove::dsp::loadWavetableFromFile (seamFile, seamTable, seamError),
+               "non-periodic wav loads");
+
+        if (const auto seam = seamTable.snapshot())
+        {
+            const float lastStep = 1.0f / (float) smoove::dsp::Wavetable::tableSize;
+            const float startValue = seam->sample (0.0f);
+            const float endValue = seam->sample (1.0f - lastStep);
+            check (near (startValue, 0.0, 1.0e-4) && near (endValue, 0.0, 1.0e-4),
+                   "loop seam is tapered to zero");
+            check (std::abs (startValue - endValue) < 1.0e-3f,
+                   "loop seam has no step");
+        }
+
+        // A file with only DC offset becomes silent after DC removal.
+        const auto dcFile = writeRawWav (tempDir.getChildFile ("dc.wav"),
+            44100.0, 1, 200, [] (int, int) { return 0.5f; });
+        juce::String dcError;
+        check (! smoove::dsp::loadWavetableFromFile (dcFile, loaded, dcError)
+               && dcError.isNotEmpty(),
+               "constant DC wav file is rejected as silent");
+
+        // Very short files: one sample is rejected, two samples load safely.
+        const auto oneSampleFile = writeRawWav (tempDir.getChildFile ("one.wav"),
+            44100.0, 1, 1, [] (int, int) { return 0.5f; });
+        juce::String oneSampleError;
+        check (! smoove::dsp::loadWavetableFromFile (oneSampleFile, loaded, oneSampleError)
+               && oneSampleError.isNotEmpty(),
+               "one-sample wav file is rejected");
+
+        const auto twoSampleFile = writeRawWav (tempDir.getChildFile ("two.wav"),
+            44100.0, 1, 2, [] (int, int i) { return i == 0 ? 0.5f : -0.5f; });
+        smoove::dsp::Wavetable twoSampleTable;
+        juce::String twoSampleError;
+        check (smoove::dsp::loadWavetableFromFile (twoSampleFile, twoSampleTable, twoSampleError),
+               "two-sample wav file loads safely");
+
+        if (const auto tiny = twoSampleTable.snapshot())
+        {
+            bool bounded = true;
+            float tinyPeak = 0.0f;
+
+            for (const float v : tiny->data)
+            {
+                bounded = bounded && std::isfinite (v) && std::abs (v) <= 1.0001f;
+                tinyPeak = juce::jmax (tinyPeak, std::abs (v));
+            }
+
+            check (bounded && near (tinyPeak, 1.0, 1.0e-3),
+                   "very short wavetable stays finite and bounded");
+        }
+
+        // Stereo files average left and right. Anti-phase stereo cancels, which
+        // proves both channels take part in the mono mix.
+        const auto outOfPhaseFile = writeRawWav (tempDir.getChildFile ("stereo.wav"),
+            44100.0, 2, 200, [] (int ch, int i)
+            {
+                const float s = 0.5f * std::sin (juce::MathConstants<float>::twoPi
+                                                 * (float) i / 200.0f);
+                return ch == 0 ? s : -s;
+            });
+        juce::String stereoError;
+        check (! smoove::dsp::loadWavetableFromFile (outOfPhaseFile, loaded, stereoError)
+               && stereoError.isNotEmpty(),
+               "anti-phase stereo mix is rejected as silent");
+
+        const auto stereoFile = writeRawWav (tempDir.getChildFile ("stereo_same.wav"),
+            44100.0, 2, 200, [] (int, int i)
+            {
+                return 0.5f * std::sin (juce::MathConstants<float>::twoPi
+                                        * (float) i / 200.0f);
+            });
+        smoove::dsp::Wavetable stereoTable;
+        juce::String stereoOkError;
+        check (smoove::dsp::loadWavetableFromFile (stereoFile, stereoTable, stereoOkError),
+               "stereo wav loads");
+
+        // The loader keeps only the first five seconds. At 100 Hz, a 10 s file
+        // holds 1000 samples; only the first 500 (one sine cycle) must load.
+        const auto longFile = writeRawWav (tempDir.getChildFile ("long.wav"),
+            100.0, 1, 1000, [] (int, int i)
+            {
+                return i < 500 ? 0.5f * std::sin (juce::MathConstants<float>::twoPi
+                                                   * (float) i / 500.0f) : 0.0f;
+            });
+        smoove::dsp::Wavetable cappedTable;
+        juce::String longError;
+        check (smoove::dsp::loadWavetableFromFile (longFile, cappedTable, longError),
+               "long wav loads");
+
+        if (const auto capped = cappedTable.snapshot())
+            check (near (capped->sample (0.25f), 1.0, 0.05)
+                   && near (capped->sample (0.75f), -1.0, 0.05),
+                   "loader reads only the first five seconds of a long wav");
+
+        tempDir.deleteRecursively();
+    }
+
+    //== Wavetable persists in user presets ==================================
+    {
+        TestProcessor proc;
+        juce::AudioProcessorValueTreeState apvts (proc, nullptr, "PARAMETERS",
+                                                  smoove::params::createLayout());
+
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("SmooveWavetablePresetTests");
+        dir.deleteRecursively();
+        check (dir.createDirectory().wasOk(), "create wavetable preset folder");
+
+        auto table = std::make_shared<smoove::dsp::Wavetable::Table>();
+        table->data[100] = 0.75f;
+        table->data[500] = -0.25f;
+
+        {
+            PresetManager presets (apvts, dir);
+            bool callbackFired = false;
+            presets.onStateReplaced = [&callbackFired] { callbackFired = true; };
+
+            apvts.state.setProperty ("wavetableData",
+                                     smoove::dsp::encodeWavetable (*table), nullptr);
+            apvts.state.setProperty ("wavetableName", "saved.wav", nullptr);
+            setParameter (apvts, "osc1_wave", 5.0f);
+
+            check (presets.saveUserPreset ("Wavetable Patch"), "save wavetable user preset");
+
+            const auto xml = juce::XmlDocument::parse (dir.getChildFile ("Wavetable Patch.xml"));
+            check (xml != nullptr, "saved wavetable preset parses");
+
+            if (xml != nullptr)
+            {
+                const auto tree = juce::ValueTree::fromXml (*xml);
+                auto saved = smoove::dsp::decodeWavetable (
+                    tree.getProperty ("wavetableData").toString());
+                check (saved != nullptr && near (saved->data[100], 0.75, 1.0e-4),
+                       "saved preset holds the wavetable data");
+                checkText (tree.getProperty ("wavetableName").toString(), "saved.wav",
+                           "saved preset holds the wavetable name");
+            }
+
+            callbackFired = false;
+            presets.loadPreset (1);
+            check (callbackFired, "factory preset recall notifies the wavetable reload");
+            check (! apvts.state.hasProperty ("wavetableData"),
+                   "factory preset recall clears the wavetable");
+
+            const int userIndex = presets.getPresetNames().indexOf ("Wavetable Patch");
+            check (userIndex >= 0, "wavetable user preset is listed");
+
+            callbackFired = false;
+            presets.loadPreset (userIndex);
+            check (callbackFired, "user preset recall notifies the wavetable reload");
+            checkText (apvts.state.getProperty ("wavetableName").toString(), "saved.wav",
+                       "user preset restores the wavetable name");
+
+            auto restored = smoove::dsp::decodeWavetable (
+                apvts.state.getProperty ("wavetableData").toString());
+            check (restored != nullptr && near (restored->data[100], 0.75, 1.0e-4)
+                   && near (restored->data[500], -0.25, 1.0e-4),
+                   "user preset restores the wavetable data");
+            check (juce::roundToInt (parameterValue (apvts, "osc1_wave")) == 5,
+                   "user preset restores the wavetable wave choice");
+        }
+
+        dir.deleteRecursively();
+    }
 
     //== 3-band EQ response ==================================================
     const auto low  = smoove::dsp::Biquad::lowShelf (48000.0, 120.0, 1.5);

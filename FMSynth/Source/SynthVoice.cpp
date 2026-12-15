@@ -381,6 +381,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
 
     //== per-block parameter snapshot ==========================================
     const int   wave[3]   = { (int) params.oscWave[0]->load(), (int) params.oscWave[1]->load(), (int) params.oscWave[2]->load() };
+
+    // Snapshot the shared wavetable once per block. The audio thread reads the
+    // table through this pointer and never touches the loader thread.
+    std::shared_ptr<const smoove::dsp::Wavetable::Table> wavetableSnapshot;
+    if (wavetable != nullptr)
+        wavetableSnapshot = wavetable->snapshot();
+    const auto* wavetableTable = wavetableSnapshot.get();
     const float level[3]  = { (params.oscLevel[0] != nullptr) ? params.oscLevel[0]->load() : 1.0f,
                               (params.oscLevel[1] != nullptr) ? params.oscLevel[1]->load() : 0.0f,
                               (params.oscLevel[2] != nullptr) ? params.oscLevel[2]->load() : 0.0f };
@@ -670,18 +677,18 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer, int st
             if (need3)
             {
                 inc3 = baseFreq * ratio[2] * oscFineRatio[2] * oscPitchRatioHeld[2] / (float) sampleRate;
-                s3 = fm3::oscillatorSample (wave[2], oscPhase[2][u], inc3, random, pulseNow);
+                s3 = fm3::oscillatorSample (wave[2], oscPhase[2][u], inc3, random, pulseNow, wavetableTable);
             }
 
             if (need2)
             {
                 inc2 = baseFreq * ratio[1] * oscFineRatio[1] * oscPitchRatioHeld[1] / (float) sampleRate;
                 s2 = fm3::oscillatorSample (wave[1], oscPhase[1][u] + s3 * idx32,
-                                            inc2, random, pulseNow);
+                                            inc2, random, pulseNow, wavetableTable);
             }
 
             s1 = fm3::oscillatorSample (wave[0], oscPhase[0][u] + s2 * idx21 + s3 * idx31,
-                                        inc1, random, pulseNow);
+                                        inc1, random, pulseNow, wavetableTable);
 
             // Sub oscillators run one octave below each oscillator.
             const float sub1 = subNow[0] > 1.0e-4f ? smoove::dsp::fastSin (subPhase[0][u]) : 0.0f;

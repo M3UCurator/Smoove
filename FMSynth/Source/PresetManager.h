@@ -4,6 +4,8 @@
 
 #include "SynthPresets.h"
 
+#include <functional>
+
 //==============================================================================
 /** Factory patches (a 64-slot, category-prefixed bank) plus XML user presets
     stored in the user application data folder. */
@@ -43,6 +45,10 @@ public:
     /** When enabled, presets are presented grouped by their standard category
         prefix (BAS, KEY, BEL, ...) instead of bank order. */
     void setGroupByCategory (bool shouldGroup) noexcept  { groupByCategory = shouldGroup; }
+
+    /** Called after preset recall replaces or changes the state tree, so the
+        processor can reload state that lives outside the parameters (wavetable). */
+    std::function<void()> onStateReplaced;
 
     /** Preset indices in the order they should be shown in the browser. */
     juce::Array<int> getDisplayOrder() const;

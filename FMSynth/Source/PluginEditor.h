@@ -402,7 +402,8 @@ private:
             return 2.0f * (x - std::floor (x)) - 1.0f;
         }
 
-        static float wave (int type, float phase, float pulseWidth = 0.5f)
+        static float wave (int type, float phase, float pulseWidth = 0.5f,
+                           const smoove::dsp::Wavetable::Table* wavetable = nullptr)
         {
             phase -= std::floor (phase);
 
@@ -413,6 +414,7 @@ private:
                 case 2:  return 2.0f * phase - 1.0f;
                 case 3:  return phase < pulseWidth ? 1.0f : -1.0f;
                 case 4:  return noise (phase);
+                case 5:  return wavetable != nullptr ? wavetable->sample (phase) : 0.0f;
                 default: return phase < pulseWidth ? 1.0f : -1.0f;
             }
         }
@@ -469,6 +471,9 @@ private:
             if (auto* pw = proc.apvts.getRawParameterValue ("pulse_width"))
                 pulseWidth = juce::jlimit (0.05f, 0.95f, pw->load());
 
+            auto wavetableSnapshot = proc.wavetable.snapshot();
+            const auto* wavetableTable = wavetableSnapshot.get();
+
             // Each oscillator gets its own trace, and the sum is drawn on top
             // in full strength. That shows what every source adds to the mix.
             juce::Path sumPath;
@@ -480,11 +485,11 @@ private:
             {
                 const float phase = (float) s / (float) (steps - 1) * 4.0f;
                 const float p3 = phase * ratios[2];
-                const float s3 = wave (waves[2], p3, pulseWidth);
-                const float s2 = wave (waves[1], phase * ratios[1] + s3 * fm32 * 0.5f, pulseWidth);
+                const float s3 = wave (waves[2], p3, pulseWidth, wavetableTable);
+                const float s2 = wave (waves[1], phase * ratios[1] + s3 * fm32 * 0.5f, pulseWidth, wavetableTable);
                 const float s1 = wave (waves[0], phase * ratios[0]
                                                       + s2 * fm21 * 0.5f
-                                                      + s3 * fm31 * 0.5f, pulseWidth);
+                                                      + s3 * fm31 * 0.5f, pulseWidth, wavetableTable);
 
                 const float x = inner.getX() + inner.getWidth() * (float) s / (float) (steps - 1);
                 const float oscSamples[3] = { s1, s2, s3 };
@@ -732,6 +737,7 @@ private:
     void setPage (bool synthPage);
     void applyUiScale (int percent);
     void paintHeaderArea (juce::Graphics&);
+    void chooseWavetableFile();
 
     /** Everything that scales with the UI-scale selector lives in here. */
     class ScaleRoot : public juce::Component
@@ -769,6 +775,9 @@ private:
     ModuleCard masterCard   { "MASTER POLISH", "Level & Clip Protection" };
 
     juce::OwnedArray<ParamChoice> oscWave;
+    juce::TextButton loadWavButton { "Load WAV" };
+    juce::Label wavNameLabel;
+    std::unique_ptr<juce::FileChooser> wavChooser;
     juce::OwnedArray<ParamKnob>   oscRatio, oscFine, oscLevel, oscSub, oscNoise;
     juce::OwnedArray<ParamToggle> oscToggles;
     juce::OwnedArray<ParamKnob>   oscGlobalKnobs;

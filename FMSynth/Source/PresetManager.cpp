@@ -1,5 +1,6 @@
 #include "PresetManager.h"
 #include "SmooveParameters.h"
+#include "SmooveWavetableSerialisation.h"
 
 namespace
 {
@@ -154,6 +155,14 @@ void PresetManager::applyFactoryPreset (int index)
 
     if (juce::isPositiveAndBelow (index, factoryCount))
         SynthPresets::applyPresetToAPVTS (index, apvts);
+
+    // Factory patches carry no wavetable. Drop any session wavetable so a
+    // factory recall does not keep the previous sound's imported wave.
+    apvts.state.removeProperty (smoove::dsp::wavetableDataProperty, nullptr);
+    apvts.state.removeProperty (smoove::dsp::wavetableNameProperty, nullptr);
+
+    if (onStateReplaced)
+        onStateReplaced();
 }
 
 void PresetManager::loadPreset (int index)
@@ -193,6 +202,9 @@ void PresetManager::loadPreset (int index)
                 apvts.replaceState (tree);
                 smoove::params::convertLegacyAdsrUnits (apvts, savedTree);
                 writeTuning (apvts, tuning);
+
+                if (onStateReplaced)
+                    onStateReplaced();
             }
         }
 

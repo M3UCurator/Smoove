@@ -9,6 +9,7 @@
 */
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <cmath>
@@ -89,6 +90,35 @@ namespace
 
         processor.releaseResources();
         return peak;
+    }
+
+    /** Writes a short single-cycle sine WAV for the wavetable session tests. */
+    juce::File writeTestSineWav (const juce::File& file)
+    {
+        file.deleteFile();
+
+        juce::WavAudioFormat wav;
+        auto out = file.createOutputStream();
+
+        if (out == nullptr)
+            return {};
+
+        auto* rawWriter = wav.createWriterFor (out.get(), 44100.0, 1, 16, {}, 0);
+
+        if (rawWriter == nullptr)
+            return {};
+
+        out.release();
+        std::unique_ptr<juce::AudioFormatWriter> writer (rawWriter);
+
+        juce::AudioBuffer<float> buffer (1, 200);
+
+        for (int i = 0; i < 200; ++i)
+            buffer.setSample (0, i, 0.5f * std::sin (juce::MathConstants<float>::twoPi
+                                                     * (float) i / 200.0f));
+
+        writer->writeFromAudioSampleBuffer (buffer, 0, 200);
+        return file;
     }
 
     juce::Component* findDeep (juce::Component& root, const juce::String& id)
@@ -448,6 +478,54 @@ int main()
         }
     }
 
+    //== Wavetable survives a host session round trip ========================
+    {
+        const auto wavFile = writeTestSineWav (
+            juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("smoove_session_wavetable.wav"));
+        check (wavFile.existsAsFile(), "write session test wav");
+
+        FMSynthAudioProcessor original;
+        juce::String error;
+        check (original.loadWavetable (wavFile, error), "load wavetable into the processor");
+        setParameter (original, "osc1_wave", 5.0f);
+        setParameter (original, "osc1_level", 1.0f);
+
+        const auto tableBefore = original.wavetable.snapshot();
+        check (tableBefore != nullptr, "the processor holds the loaded wavetable");
+
+        const int savedIndex = original.getCurrentProgram();
+        const int otherIndex = (savedIndex + 1) % original.getNumPrograms();
+
+        juce::MemoryBlock state;
+        original.getStateInformation (state);
+
+        FMSynthAudioProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+
+        check (reopened.wavetable.hasTable(), "host state restores the wavetable");
+
+        const auto tableAfter = reopened.wavetable.snapshot();
+
+        if (tableBefore != nullptr && tableAfter != nullptr)
+            check (near (tableAfter->sample (0.25f), tableBefore->sample (0.25f), 1.0e-4)
+                   && near (tableAfter->sample (0.75f), tableBefore->sample (0.75f), 1.0e-4),
+                   "host state restores the wavetable data");
+
+        checkText (reopened.getWavetableName(), wavFile.getFileName(),
+                   "host state restores the wavetable name");
+        check (juce::roundToInt (parameterValue (reopened, "osc1_wave")) == 5,
+               "host state restores the wavetable oscillator choice");
+        check (renderPeak (reopened) > 0.001f, "the restored wavetable patch renders sound");
+
+        // A factory program has no wavetable and must clear the loaded one.
+        reopened.setCurrentProgram (otherIndex);
+        check (! reopened.wavetable.hasTable(), "a factory program clears the wavetable");
+        checkText (reopened.getWavetableName(), "", "a factory program clears the wavetable name");
+
+        wavFile.deleteFile();
+    }
+
     //== Reopen with the editor open shows the edited waves =================
     {
         FMSynthAudioProcessor original;
@@ -485,6 +563,62 @@ int main()
                 checkText (box3->getText(), "Saw", "reopen shows the osc 3 wave");
             }
         }
+    }
+
+    //== Editor shows the Load WAV button and the wavetable label ===========
+    {
+        const auto wavFile = writeTestSineWav (
+            juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("smoove_editor_wavetable.wav"));
+        check (wavFile.existsAsFile(), "write editor test wav");
+
+        FMSynthAudioProcessor processor;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+        check (editor != nullptr, "the editor is created for the wavetable test");
+
+        if (editor != nullptr)
+        {
+            auto* loadButton = dynamic_cast<juce::TextButton*> (
+                findDeep (*editor, "load_wav_button"));
+            auto* wavLabel = dynamic_cast<juce::Label*> (
+                findDeep (*editor, "wav_name_label"));
+
+            check (loadButton != nullptr, "the editor has the Load WAV button");
+            check (wavLabel != nullptr, "the editor has the wavetable name label");
+
+            if (loadButton != nullptr)
+            {
+                checkText (loadButton->getButtonText(), "Load WAV", "Load WAV button text");
+                check (loadButton->onClick != nullptr, "Load WAV button has an action");
+                check (loadButton->isVisible() && ! loadButton->getBounds().isEmpty(),
+                       "Load WAV button is visible and laid out");
+            }
+
+            if (wavLabel != nullptr)
+            {
+                checkText (wavLabel->getText(), "No WAV", "wavetable label starts empty");
+
+                juce::String error;
+                check (processor.loadWavetable (wavFile, error),
+                       "the editor test loads a wavetable");
+
+                // The button callback sets the label directly; a preset change
+                // uses the broadcaster, so deliver that message synchronously.
+                processor.presetChangeBroadcaster.sendSynchronousChangeMessage();
+
+                checkText (wavLabel->getText(), wavFile.getFileName(),
+                           "wavetable label shows the loaded file name");
+
+                const int other = (processor.getCurrentProgram() + 1) % processor.getNumPrograms();
+                processor.setCurrentProgram (other);
+                processor.presetChangeBroadcaster.sendSynchronousChangeMessage();
+
+                checkText (wavLabel->getText(), "No WAV",
+                           "wavetable label clears after a factory preset");
+            }
+        }
+
+        wavFile.deleteFile();
     }
 
     if (failures == 0)

@@ -216,6 +216,20 @@ FMSynthAudioProcessorEditor::FMSynthAudioProcessorEditor (FMSynthAudioProcessor&
     addToggle ("osc_sync", "SYNC", oscToggles, oscCard);
     addKnob   ("pulse_width", "PULSE WIDTH", oscGlobalKnobs, oscCard);
 
+    loadWavButton.setComponentID ("load_wav_button");
+    loadWavButton.setTitle ("Load a .wav file for the wavetable oscillator");
+    loadWavButton.onClick = [this] { chooseWavetableFile(); };
+    oscCard.addAndMakeVisible (loadWavButton);
+
+    wavNameLabel.setComponentID ("wav_name_label");
+    const auto savedWavName = processor.getWavetableName();
+    wavNameLabel.setText (savedWavName.isNotEmpty() ? savedWavName : "No WAV",
+                          juce::dontSendNotification);
+    wavNameLabel.setJustificationType (juce::Justification::centredLeft);
+    wavNameLabel.setColour (juce::Label::textColourId, smoove::ui::Palette::textMuted);
+    wavNameLabel.setFont (juce::Font (juce::FontOptions (9.0f)));
+    oscCard.addAndMakeVisible (wavNameLabel);
+
     //== FM matrix ============================================================
     addKnob ("fm_2to1", "2 > 1", fmKnobs, fmCard);
     addKnob ("fm_3to2", "3 > 2", fmKnobs, fmCard);
@@ -603,6 +617,10 @@ void FMSynthAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaste
 {
     refreshPresetBox();
     updateAddModButtonState();
+
+    const auto wavName = processor.getWavetableName();
+    wavNameLabel.setText (wavName.isNotEmpty() ? wavName : "No WAV", juce::dontSendNotification);
+    wavePreview.repaint();
 }
 
 void FMSynthAudioProcessorEditor::parameterChanged (const juce::String& parameterID, float)
@@ -632,6 +650,38 @@ void FMSynthAudioProcessorEditor::updateDelayModeUi()
 
     delayChoices[0]->setEnabled (sync);
     delayChoices[0]->setAlpha (sync ? 1.0f : 0.45f);
+}
+
+void FMSynthAudioProcessorEditor::chooseWavetableFile()
+{
+    wavChooser = std::make_unique<juce::FileChooser> ("Load Wavetable WAV", juce::File(), "*.wav");
+
+    wavChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                 | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+
+            if (file == juce::File())
+                return;
+
+            juce::String error;
+
+            if (processor.loadWavetable (file, error))
+            {
+                wavNameLabel.setText (processor.getWavetableName(), juce::dontSendNotification);
+                wavePreview.repaint();
+            }
+            else
+            {
+                // Keep the label on the wavetable that is still loaded.
+                const auto current = processor.getWavetableName();
+                wavNameLabel.setText (current.isNotEmpty() ? current : "No WAV",
+                                      juce::dontSendNotification);
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                        "Wavetable", error);
+            }
+        });
 }
 
 void FMSynthAudioProcessorEditor::setPage (bool synthPage)
@@ -935,9 +985,12 @@ void FMSynthAudioProcessorEditor::resized()
             oscNoise[i]->setBounds (r.reduced (1, 0));
         }
 
-        oscToggles[0]->setBounds (footer.removeFromLeft (72).reduced (0, 2));
         auto pulse = footer.removeFromRight (84);
         oscGlobalKnobs[0]->setBounds (pulse.reduced (1, 0));
+
+        oscToggles[0]->setBounds (footer.removeFromLeft (72).reduced (0, 2));
+        loadWavButton.setBounds (footer.removeFromLeft (92).reduced (2, 9));
+        wavNameLabel.setBounds (footer.reduced (4, 0));
     }
 
     //== FM matrix ===========================================================
